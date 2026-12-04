@@ -1,0 +1,855 @@
+const crypto = require('crypto');
+const config = require('../config/env');
+const { ROLES, ADMIN_ROLES, REPRESENTATIVE_ROLES } = require('../config/constants');
+const db = require('../config/db');
+const dataStore = require('./dataStore');
+const emailService = require('./emailService');
+const { normalizeRole, normalizeCollegeNameKey } = require('../config/mongoSchemaMap');
+const { AppError } = require('../utils/responseUtils');
+const {
+  isValidEmail,
+  normalizePhone,
+  isValidPhone,
+  paginateArray
+} = require('../utils/validationUtils');
+const { parseBulkMailBuffer } = require('../utils/xlsxUtils');
+
+async function getDashboardCollection(name) {
+  const dashboardDb = await db.getDb('dashboard');
+  if (!dashboardDb) {
+    throw new AppError(
+      'Dashboard authentication database is not connected.',
+      503,
+      'DATABASE_UNAVAILABLE'
+    );
+  }
+  return dashboardDb.collection(name);
+}
+
+function toIsoOrNull(val) {
+  if (!val) return null;
+  const d = val instanceof Date ? val : new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+const INVITE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function hashInvitationToken(rawToken) {
+  return crypto.createHash('sha256').update(String(rawToken || '')).digest('hex');
+}
+
+function createInvitationTokenPair(now = Date.now()) {
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  return {
+    rawToken,
+    tokenHash: hashInvitationToken(rawToken),
+    expiresAt: new Date(now + INVITE_TOKEN_TTL_MS)
+  };
+}
+
+function getAccessScopeInfo(role, collegeName = '') {
+  if (role === ROLES.SUPER_ADMIN) {
+    return {
+      accessScope: 'super_admin_portal',
+      accessScopeLabel: 'Super Admin Portal Only'
+    };
+  }
+  if (role === ROLES.ADMIN) {
+    return {
+      accessScope: 'admin_portal',
+      accessScopeLabel: 'Admin Portal Only'
+    };
+  }
+  return {
+    accessScope: 'college',
+    accessScopeLabel: collegeName ? `${collegeName} Only` : 'Assigned College Only'
+  };
+}
+
+function resolveRoleValue(rawRole, fallback = ROLES.TPO) {
+  const raw = String(rawRole || '').trim();
+  if (!raw) return fallback;
+  if (Object.values(ROLES).includes(raw)) return raw;
+  return normalizeRole(raw) || fallback;
+}
+
+function resolveCollegeFromList(rawRef, colleges = []) {
+  const ref = String(rawRef || '').trim();
+  if (!ref) return null;
+  const refLower = ref.toLowerCase();
+  const refKey = normalizeCollegeNameKey(ref);
+  return (
+    colleges.find(
+      (c) =>
+        c.id.toLowerCase() === refLower ||
+        (Array.isArray(c.aliasIds) && c.aliasIds.some((aid) => aid.toLowerCase() === refLower)) ||
+        c.code.toLowerCase() === refLower ||
+        c.name.toLowerCase() === refLower ||
+        c.shortName.toLowerCase() === refLower ||
+        (refKey &&
+          (normalizeCollegeNameKey(c.name) === refKey ||
+            normalizeCollegeNameKey(c.shortName) === refKey))
+    ) || null
+  );
+}
+
+function formatUserAccount(doc, collegesById = new Map(), colleges = []) {
+  const email = String(doc.email || '').trim().toLowerCase();
+  const matchedCollege =
+    (doc.collegeId ? collegesById.get(doc.collegeId) : null) ||
+    resolveCollegeFromList(doc.collegeId || doc.customCollegeName, colleges);
+  const isActive = doc.isActive !== false;
+  const totpEnabled = Boolean(doc.totpEnabled);
+  const loginCount = Number(doc.loginCount || 0);
+  const accountActivated =
+    doc.accountActivated !== undefined
+      ? Boolean(doc.accountActivated)
+      : Boolean(totpEnabled || loginCount > 0);
+  const invitationSent = Boolean(doc.invitationSent);
+  const role = resolveRoleValue(doc.role, ROLES.TPO);
+  const isAdminRole = ADMIN_ROLES.includes(role);
+  const collegeName = isAdminRole ? '' : matchedCollege?.name || doc.customCollegeName || doc.collegeId || '';
+  const { accessScope, accessScopeLabel } = getAccessScopeInfo(role, collegeName);
+
+  return {
+    id: doc.id || String(doc._id || email),
+    fullName: doc.fullName || email.split('@')[0],
+    email,
+    phone: String(doc.phone || doc.mobile || '').trim(),
+    role,
+    collegeId: isAdminRole ? null : matchedCollege?.id || doc.collegeId || null,
+    collegeName,
+    collegeCode: isAdminRole ? '' : matchedCollege?.code || '',
+    accessScope,
+    accessScopeLabel,
+    designation: doc.designation && !/^(principal|college representative)$/i.test(doc.designation)
+      ? doc.designation
+      : role || ROLES.TPO,
+    isActive,
+    invitationSent,
+    invitationSentAt: toIsoOrNull(doc.invitationSentAt),
+    accountActivated,
+    totpEnabled,
+    source: doc.source || 'dashboard',
+    loginCount,
+    lastLoginAt: toIsoOrNull(doc.lastLoginAt),
+    registeredAt: toIsoOrNull(doc.registeredAt),
+    accessRemovedAt: toIsoOrNull(doc.accessRemovedAt),
+    createdAt: toIsoOrNull(doc.createdAt),
+    updatedAt: toIsoOrNull(doc.updatedAt)
+  };
+}
+
+async function listManagedUsers({
+  search = '',
+  role = '',
+  status = '',
+  page = 1,
+  limit = 25
+} = {}) {
+  const [usersCol, colleges] = await Promise.all([
+    getDashboardCollection('users'),
+    dataStore.getColleges()
+  ]);
+  const docs = await usersCol.find({}).toArray();
+  const collegesById = new Map(colleges.map((c) => [c.id, c]));
+
+  const formatted = docs
+    .map((doc) => formatUserAccount(doc, collegesById, colleges))
+    .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
+
+  const searchLower = String(search || '').trim().toLowerCase();
+  const roleFilter = String(role || '').trim().toLowerCase();
+  const statusFilter = String(status || '').trim().toLowerCase();
+
+  const filtered = formatted.filter((u) => {
+    if (searchLower) {
+      const hay = [u.email, u.fullName, u.phone, u.collegeName, u.collegeCode, u.role, u.id]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(searchLower)) return false;
+    }
+    if (roleFilter && roleFilter !== 'all' && u.role.toLowerCase() !== roleFilter) {
+      return false;
+    }
+    if (statusFilter && statusFilter !== 'all') {
+      if (statusFilter === 'active' && !u.isActive) return false;
+      if (statusFilter === 'removed' && u.isActive) return false;
+      if (statusFilter === 'activated' && (!u.isActive || !u.accountActivated)) return false;
+      if (statusFilter === 'not_activated' && u.accountActivated) return false;
+      if (statusFilter === 'invited' && !u.invitationSent) return false;
+      if (statusFilter === 'not_invited' && u.invitationSent) return false;
+    }
+    return true;
+  });
+
+  const summary = {
+    total: formatted.length,
+    active: formatted.filter((u) => u.isActive).length,
+    accessRemoved: formatted.filter((u) => !u.isActive).length,
+    activated: formatted.filter((u) => u.isActive && u.accountActivated).length,
+    notActivated: formatted.filter((u) => !u.accountActivated).length,
+    invitationSent: formatted.filter((u) => u.invitationSent).length,
+    invitationNotSent: formatted.filter((u) => !u.invitationSent).length
+  };
+
+  const paged = paginateArray(filtered, page, limit);
+  return {
+    items: paged.items,
+    pagination: paged.pagination,
+    summary
+  };
+}
+
+async function addSingleMail({
+  email: rawEmail,
+  fullName = '',
+  phone = '',
+  collegeId = '',
+  role = ROLES.TPO,
+  actingUser = null
+} = {}) {
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!isValidEmail(email)) {
+    throw new AppError('Please enter a valid email address.', 400, 'INVALID_EMAIL');
+  }
+
+  const normalizedRole = resolveRoleValue(role, ROLES.TPO);
+  const isAdminRole = ADMIN_ROLES.includes(normalizedRole);
+
+  if (normalizedRole === ROLES.SUPER_ADMIN && actingUser?.role !== ROLES.SUPER_ADMIN) {
+    throw new AppError(
+      'Only a Super Admin can create Super Admin accounts.',
+      403,
+      'FORBIDDEN'
+    );
+  }
+  if (typeof config.isStrictAdminAllowlistEnabled === 'function' && config.isStrictAdminAllowlistEnabled()) {
+    if (normalizedRole === ROLES.SUPER_ADMIN && !config.isAllowedSuperAdminEmail(email)) {
+      throw new AppError(
+        'Super Admin role is restricted to emails listed in SUPER_ADMIN_EMAILS in .env.',
+        403,
+        'ADMIN_EMAIL_NOT_IN_ENV'
+      );
+    }
+    if (normalizedRole === ROLES.ADMIN && !config.isAllowedAdminEmail(email)) {
+      throw new AppError(
+        'Admin role is restricted to emails listed in ADMIN_EMAILS in .env.',
+        403,
+        'ADMIN_EMAIL_NOT_IN_ENV'
+      );
+    }
+  }
+
+  const cleanPhone = normalizePhone(phone);
+  if (cleanPhone && !isValidPhone(cleanPhone)) {
+    throw new AppError('Please enter a valid phone number (10–15 digits).', 400, 'INVALID_PHONE');
+  }
+
+  const usersCol = await getDashboardCollection('users');
+  const existing = await usersCol.findOne({ email });
+  if (existing) {
+    throw new AppError(
+      `The email "${email}" is already added in the database.`,
+      409,
+      'EMAIL_ALREADY_EXISTS'
+    );
+  }
+
+  const colleges = await dataStore.getColleges();
+  let resolvedCollege = null;
+  if (String(collegeId || '').trim() && !isAdminRole) {
+    resolvedCollege = resolveCollegeFromList(collegeId, colleges);
+    if (!resolvedCollege) {
+      throw new AppError('Selected institution was not found.', 404, 'COLLEGE_NOT_FOUND');
+    }
+  }
+
+  const storeUser = await dataStore.findUserByEmail(email);
+  if (storeUser && storeUser.collegeId && resolvedCollege && storeUser.collegeId !== resolvedCollege.id) {
+    const existingCol = await dataStore.getCollegeById(storeUser.collegeId);
+    throw new AppError(
+      `This email (${email}) is already registered with ${existingCol?.name || storeUser.collegeId}.`,
+      409,
+      'EMAIL_ALREADY_REGISTERED_OTHER_COLLEGE'
+    );
+  }
+
+  const assignedCollegeId = isAdminRole
+    ? null
+    : resolvedCollege?.id || storeUser?.collegeId || null;
+
+  if (!isAdminRole && !assignedCollegeId) {
+    throw new AppError(
+      `Please select an institution for ${normalizedRole} access. TPO accounts can access only their assigned college.`,
+      400,
+      'COLLEGE_REQUIRED'
+    );
+  }
+
+  const now = new Date();
+  const idPrefix =
+    normalizedRole === ROLES.SUPER_ADMIN
+      ? 'SA'
+      : normalizedRole === ROLES.ADMIN
+      ? 'ADMIN'
+      : 'TPO';
+  const doc = {
+    id: `USR-${idPrefix}-${Date.now().toString(36).toUpperCase()}`,
+    fullName: String(fullName || '').trim() || storeUser?.fullName || email.split('@')[0],
+    email,
+    phone: cleanPhone,
+    role: normalizedRole,
+    collegeId: assignedCollegeId,
+    designation: normalizedRole,
+    isActive: true,
+    invitationSent: false,
+    invitationSentAt: null,
+    accountActivated: false,
+    totpEnabled: false,
+    totpSecret: '',
+    loginCount: 0,
+    source: 'admin-added-mail',
+    addedBy: actingUser?.email || '',
+    createdAt: now,
+    updatedAt: now
+  };
+
+  await usersCol.insertOne(doc);
+  if (typeof dataStore.refresh === 'function') {
+    await dataStore.refresh();
+  }
+
+  const collegesById = new Map(colleges.map((c) => [c.id, c]));
+  return formatUserAccount(doc, collegesById, colleges);
+}
+
+async function addBulkMails({
+  fileBase64 = '',
+  fileBuffer = null,
+  fileName = '',
+  defaultCollegeId = '',
+  defaultRole = ROLES.TPO,
+  actingUser = null
+} = {}) {
+  let buffer = fileBuffer;
+  if (!buffer && fileBase64) {
+    const cleanB64 = String(fileBase64).replace(/^data:[^;]+;base64,/, '');
+    buffer = Buffer.from(cleanB64, 'base64');
+  }
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new AppError('Please upload a valid Excel (.xlsx or .csv) file.', 400, 'FILE_REQUIRED');
+  }
+
+  let parsedRows;
+  try {
+    parsedRows = parseBulkMailBuffer(buffer, fileName);
+  } catch (err) {
+    throw new AppError(`Could not parse Excel sheet: ${err.message}`, 400, 'INVALID_EXCEL_FILE');
+  }
+
+  if (!parsedRows.length) {
+    throw new AppError('No rows found in the uploaded Excel sheet.', 400, 'EMPTY_EXCEL_FILE');
+  }
+
+  const [usersCol, colleges] = await Promise.all([
+    getDashboardCollection('users'),
+    dataStore.getColleges()
+  ]);
+  const existingDocs = await usersCol.find({}).toArray();
+  const existingEmailSet = new Set(existingDocs.map((d) => String(d.email || '').toLowerCase()));
+  const seenInSheet = new Set();
+
+  const fallbackRole = resolveRoleValue(defaultRole, ROLES.TPO);
+  const defaultCollege = defaultCollegeId ? resolveCollegeFromList(defaultCollegeId, colleges) : null;
+  const added = [];
+  const skipped = [];
+  const invalid = [];
+  const docsToInsert = [];
+  const now = new Date();
+
+  for (let idx = 0; idx < parsedRows.length; idx += 1) {
+    const row = parsedRows[idx];
+    const email = String(row.email || '').trim().toLowerCase();
+    if (!isValidEmail(email)) {
+      invalid.push({ row: idx + 1, email: row.email || '', reason: 'Invalid email format' });
+      continue;
+    }
+    if (seenInSheet.has(email) || existingEmailSet.has(email)) {
+      skipped.push({ row: idx + 1, email, reason: 'Already exists' });
+      continue;
+    }
+    seenInSheet.add(email);
+
+    const resolvedRole = row.role ? resolveRoleValue(row.role, fallbackRole) : fallbackRole;
+    if (resolvedRole === ROLES.SUPER_ADMIN && actingUser?.role !== ROLES.SUPER_ADMIN) {
+      invalid.push({
+        row: idx + 1,
+        email,
+        reason: 'Only Super Admin can add Super Admin accounts'
+      });
+      continue;
+    }
+    if (typeof config.isStrictAdminAllowlistEnabled === 'function' && config.isStrictAdminAllowlistEnabled()) {
+      if (resolvedRole === ROLES.SUPER_ADMIN && !config.isAllowedSuperAdminEmail(email)) {
+        invalid.push({
+          row: idx + 1,
+          email,
+          reason: 'Super Admin email is not listed in SUPER_ADMIN_EMAILS in .env'
+        });
+        continue;
+      }
+      if (resolvedRole === ROLES.ADMIN && !config.isAllowedAdminEmail(email)) {
+        invalid.push({
+          row: idx + 1,
+          email,
+          reason: 'Admin email is not listed in ADMIN_EMAILS in .env'
+        });
+        continue;
+      }
+    }
+
+    const isAdminRole = ADMIN_ROLES.includes(resolvedRole);
+    const matchedCollege =
+      (row.collegeRef ? resolveCollegeFromList(row.collegeRef, colleges) : null) || defaultCollege;
+    if (!isAdminRole && !matchedCollege) {
+      invalid.push({
+        row: idx + 1,
+        email,
+        reason: `Missing valid college/institution for ${resolvedRole} role`
+      });
+      continue;
+    }
+    const cleanPhone = row.phone && isValidPhone(row.phone) ? normalizePhone(row.phone) : '';
+
+    const doc = {
+      id: `USR-BULK-${Date.now().toString(36).toUpperCase()}-${idx + 1}`,
+      fullName: String(row.fullName || '').trim() || email.split('@')[0],
+      email,
+      phone: cleanPhone,
+      role: resolvedRole,
+      collegeId: isAdminRole ? null : matchedCollege.id,
+      designation: resolvedRole,
+      isActive: true,
+      invitationSent: false,
+      invitationSentAt: null,
+      accountActivated: false,
+      totpEnabled: false,
+      totpSecret: '',
+      loginCount: 0,
+      source: 'admin-bulk-excel',
+      addedBy: actingUser?.email || '',
+      createdAt: now,
+      updatedAt: now
+    };
+    docsToInsert.push(doc);
+    added.push(email);
+  }
+
+  for (const doc of docsToInsert) {
+    await usersCol.updateOne({ email: doc.email }, { $setOnInsert: doc }, { upsert: true });
+  }
+
+  if (docsToInsert.length > 0 && typeof dataStore.refresh === 'function') {
+    await dataStore.refresh();
+  }
+
+  return {
+    totalRows: parsedRows.length,
+    addedCount: added.length,
+    skippedCount: skipped.length,
+    invalidCount: invalid.length,
+    addedEmails: added,
+    skipped,
+    invalid
+  };
+}
+
+async function purgeUserArtifacts(email, userId) {
+  const [sessionsCol, otpCol, regReqCol, login2faCol] = await Promise.all([
+    getDashboardCollection('user_sessions'),
+    getDashboardCollection('otp_tokens'),
+    getDashboardCollection('registration_requests'),
+    getDashboardCollection('login_2fa_updates')
+  ]);
+
+  await Promise.all([
+    sessionsCol.deleteOne({ email }),
+    ...(userId ? [sessionsCol.deleteOne({ userId })] : []),
+    otpCol.deleteOne({ email }),
+    otpCol.deleteOne({ email: `totp:${email}` }),
+    regReqCol.deleteOne({ email }),
+    login2faCol.deleteOne({ email })
+  ]);
+
+  // Also purge any remaining sessions when deleteOne only removes one in fake collection
+  const allSessions = await sessionsCol.find({ email }).toArray();
+  for (const s of allSessions) {
+    if (s.sessionId) {
+      await sessionsCol.deleteOne({ sessionId: s.sessionId });
+    }
+  }
+}
+
+async function findUserDocByIdOrEmail(usersCol, target) {
+  const ref = String(target || '').trim();
+  if (!ref) return null;
+  const byId = await usersCol.findOne({ id: ref });
+  if (byId) return byId;
+  return usersCol.findOne({ email: ref.toLowerCase() });
+}
+
+async function deleteMails({ emails = [], ids = [], actingUser = null } = {}) {
+  const refs = [
+    ...(Array.isArray(emails) ? emails : []),
+    ...(Array.isArray(ids) ? ids : [])
+  ]
+    .map((v) => String(v || '').trim())
+    .filter(Boolean);
+
+  if (refs.length === 0) {
+    throw new AppError('Please select at least one mail/account to delete.', 400, 'SELECTION_REQUIRED');
+  }
+
+  const usersCol = await getDashboardCollection('users');
+  const deleted = [];
+  const blocked = [];
+
+  for (const ref of refs) {
+    const doc = await findUserDocByIdOrEmail(usersCol, ref);
+    if (!doc) continue;
+    const targetEmail = String(doc.email || '').toLowerCase();
+
+    if (actingUser && (targetEmail === actingUser.email?.toLowerCase() || doc.id === actingUser.id)) {
+      blocked.push({ email: targetEmail, reason: 'Cannot delete your own active account' });
+      continue;
+    }
+    if (doc.role === ROLES.SUPER_ADMIN && actingUser?.role !== ROLES.SUPER_ADMIN) {
+      blocked.push({ email: targetEmail, reason: 'Only Super Admin can delete a Super Admin account' });
+      continue;
+    }
+
+    await usersCol.deleteOne({ email: targetEmail });
+    await purgeUserArtifacts(targetEmail, doc.id);
+    deleted.push(targetEmail);
+  }
+
+  if (deleted.length > 0 && typeof dataStore.refresh === 'function') {
+    await dataStore.refresh();
+  }
+
+  return {
+    deletedCount: deleted.length,
+    deletedEmails: deleted,
+    blocked
+  };
+}
+
+async function sendInvitations({ emails = [], onlyUnsent = false, portalUrl = '' } = {}) {
+  const emailConfigured =
+    typeof emailService.isEmailConfigured === 'function'
+      ? emailService.isEmailConfigured()
+      : emailService.isSmtpConfigured();
+
+  if (!emailConfigured) {
+    throw new AppError(
+      'Email delivery is not configured. Set RESEND_API_KEY or SMTP settings in .env to send invitations.',
+      503,
+      'SMTP_NOT_CONFIGURED'
+    );
+  }
+
+  const [usersCol, colleges] = await Promise.all([
+    getDashboardCollection('users'),
+    dataStore.getColleges()
+  ]);
+  const collegesById = new Map(colleges.map((c) => [c.id, c]));
+
+  let targetDocs = [];
+  const requestedEmails = (Array.isArray(emails) ? emails : [])
+    .map((e) => String(e || '').trim().toLowerCase())
+    .filter(Boolean);
+
+  if (requestedEmails.length > 0) {
+    for (const em of requestedEmails) {
+      const doc = await usersCol.findOne({ email: em });
+      if (doc && doc.isActive !== false) {
+        targetDocs.push(doc);
+      }
+    }
+  } else {
+    const allDocs = await usersCol.find({}).toArray();
+    targetDocs = allDocs.filter((d) => d.isActive !== false && (!onlyUnsent || !d.invitationSent));
+  }
+
+  if (targetDocs.length === 0) {
+    throw new AppError(
+      'No eligible active email accounts found to invite.',
+      400,
+      'NO_INVITATION_TARGETS'
+    );
+  }
+
+  const sentEmails = [];
+  const failed = [];
+
+  for (const doc of targetDocs) {
+    const email = String(doc.email || '').trim().toLowerCase();
+    const docRole = resolveRoleValue(doc.role, ROLES.TPO);
+    const isAdminRole = ADMIN_ROLES.includes(docRole);
+    const college =
+      !isAdminRole && doc.collegeId
+        ? collegesById.get(doc.collegeId) || resolveCollegeFromList(doc.collegeId, colleges)
+        : null;
+
+    if (!isAdminRole && !college) {
+      failed.push({
+        email,
+        reason: `Assign an institution to ${email} before sending a ${docRole} invitation.`
+      });
+      continue;
+    }
+
+    if (typeof config.isStrictAdminAllowlistEnabled === 'function' && config.isStrictAdminAllowlistEnabled()) {
+      if (docRole === ROLES.SUPER_ADMIN && !config.isAllowedSuperAdminEmail(email)) {
+        failed.push({ email, reason: 'Email is not listed in SUPER_ADMIN_EMAILS in .env.' });
+        continue;
+      }
+      if (docRole === ROLES.ADMIN && !config.isAllowedAdminEmail(email)) {
+        failed.push({ email, reason: 'Email is not listed in ADMIN_EMAILS in .env.' });
+        continue;
+      }
+    }
+
+    const { rawToken, tokenHash, expiresAt } = createInvitationTokenPair();
+    try {
+      const res = await emailService.sendInvitationEmail({
+        to: email,
+        fullName: doc.fullName || email.split('@')[0],
+        role: docRole,
+        collegeName: isAdminRole ? '' : college.name,
+        portalUrl,
+        inviteToken: rawToken,
+        isActivated: Boolean(doc.totpEnabled || doc.accountActivated)
+      });
+      if (!res?.sent) {
+        throw new Error('Email provider returned unsent.');
+      }
+      const now = new Date();
+      await usersCol.updateOne(
+        { email },
+        {
+          $set: {
+            invitationSent: true,
+            invitationSentAt: now,
+            invitationTokenHash: tokenHash,
+            invitationTokenExpiresAt: expiresAt,
+            updatedAt: now
+          }
+        }
+      );
+      sentEmails.push(email);
+    } catch (err) {
+      failed.push({ email, reason: err.message });
+    }
+  }
+
+  if (sentEmails.length > 0 && typeof dataStore.refresh === 'function') {
+    await dataStore.refresh();
+  }
+
+  return {
+    sentCount: sentEmails.length,
+    failedCount: failed.length,
+    sentEmails,
+    failed
+  };
+}
+
+async function setUserAccess({ target, isActive, actingUser = null } = {}) {
+  const usersCol = await getDashboardCollection('users');
+  const doc = await findUserDocByIdOrEmail(usersCol, target);
+  if (!doc) {
+    throw new AppError('User account not found.', 404, 'USER_NOT_FOUND');
+  }
+
+  const targetEmail = String(doc.email || '').toLowerCase();
+  if (actingUser && (targetEmail === actingUser.email?.toLowerCase() || doc.id === actingUser.id)) {
+    throw new AppError('You cannot remove access from your own active account.', 400, 'SELF_ACTION_BLOCKED');
+  }
+  if (doc.role === ROLES.SUPER_ADMIN && actingUser?.role !== ROLES.SUPER_ADMIN) {
+    throw new AppError('Only a Super Admin can modify another Super Admin account.', 403, 'FORBIDDEN');
+  }
+
+  const nextActive = Boolean(isActive);
+  const now = new Date();
+
+  await usersCol.updateOne(
+    { email: targetEmail },
+    {
+      $set: {
+        isActive: nextActive,
+        accessRemovedAt: nextActive ? null : now,
+        updatedAt: now
+      }
+    }
+  );
+
+  if (!nextActive) {
+    const sessionsCol = await getDashboardCollection('user_sessions');
+    const sessions = await sessionsCol.find({ email: targetEmail }).toArray();
+    for (const s of sessions) {
+      if (s.sessionId) {
+        await sessionsCol.deleteOne({ sessionId: s.sessionId });
+      }
+    }
+  }
+
+  if (typeof dataStore.refresh === 'function') {
+    await dataStore.refresh();
+  }
+
+  const updated = await usersCol.findOne({ email: targetEmail });
+  const colleges = await dataStore.getColleges();
+  const collegesById = new Map(colleges.map((c) => [c.id, c]));
+  return formatUserAccount(updated, collegesById, colleges);
+}
+
+async function superAdminUpdateUser({ target, updates = {}, actingUser = null } = {}) {
+  const usersCol = await getDashboardCollection('users');
+  const doc = await findUserDocByIdOrEmail(usersCol, target);
+  if (!doc) {
+    throw new AppError('User account not found.', 404, 'USER_NOT_FOUND');
+  }
+
+  const targetEmail = String(doc.email || '').toLowerCase();
+  const isSelf =
+    actingUser && (targetEmail === actingUser.email?.toLowerCase() || doc.id === actingUser.id);
+
+  const patch = { updatedAt: new Date() };
+
+  if (updates.fullName !== undefined) {
+    const cleanName = String(updates.fullName || '').replace(/\s+/g, ' ').trim();
+    if (cleanName.length < 2) {
+      throw new AppError('Full name must be at least 2 characters.', 400, 'INVALID_FULL_NAME');
+    }
+    patch.fullName = cleanName;
+  }
+
+  if (updates.phone !== undefined) {
+    const cleanPhone = normalizePhone(updates.phone);
+    if (cleanPhone && !isValidPhone(cleanPhone)) {
+      throw new AppError('Please provide a valid phone number (10–15 digits).', 400, 'INVALID_PHONE');
+    }
+    patch.phone = cleanPhone;
+  }
+
+  if (updates.role !== undefined) {
+    const validRoles = Object.values(ROLES);
+    if (!validRoles.includes(updates.role)) {
+      throw new AppError(`Invalid role. Allowed: ${validRoles.join(', ')}`, 400, 'INVALID_ROLE');
+    }
+    if (isSelf && updates.role !== ROLES.SUPER_ADMIN) {
+      throw new AppError('You cannot demote your own Super Admin role.', 400, 'SELF_ACTION_BLOCKED');
+    }
+    if (typeof config.isStrictAdminAllowlistEnabled === 'function' && config.isStrictAdminAllowlistEnabled()) {
+      if (updates.role === ROLES.SUPER_ADMIN && !config.isAllowedSuperAdminEmail(targetEmail)) {
+        throw new AppError(
+          'Super Admin role is restricted to emails listed in SUPER_ADMIN_EMAILS in .env.',
+          403,
+          'ADMIN_EMAIL_NOT_IN_ENV'
+        );
+      }
+      if (updates.role === ROLES.ADMIN && !config.isAllowedAdminEmail(targetEmail)) {
+        throw new AppError(
+          'Admin role is restricted to emails listed in ADMIN_EMAILS in .env.',
+          403,
+          'ADMIN_EMAIL_NOT_IN_ENV'
+        );
+      }
+    }
+    patch.role = updates.role;
+    if (updates.role === ROLES.ADMIN || updates.role === ROLES.SUPER_ADMIN) {
+      patch.collegeId = null;
+    }
+  }
+
+  if (updates.collegeId !== undefined) {
+    const nextRole = patch.role || doc.role;
+    if (!ADMIN_ROLES.includes(nextRole)) {
+      const ref = String(updates.collegeId || '').trim();
+      if (!ref) {
+        throw new AppError(
+          `Please select an institution for ${nextRole} access.`,
+          400,
+          'COLLEGE_REQUIRED'
+        );
+      }
+      const colleges = await dataStore.getColleges();
+      const resolved = resolveCollegeFromList(ref, colleges);
+      if (!resolved) {
+        throw new AppError('Selected college was not found.', 404, 'COLLEGE_NOT_FOUND');
+      }
+      patch.collegeId = resolved.id;
+    }
+  } else if (patch.role && !ADMIN_ROLES.includes(patch.role) && !doc.collegeId) {
+    throw new AppError(
+      `Please select an institution when assigning the ${patch.role} role.`,
+      400,
+      'COLLEGE_REQUIRED'
+    );
+  }
+
+  if (updates.designation !== undefined) {
+    patch.designation = String(updates.designation || '').trim() || patch.role || doc.designation;
+  }
+
+  if (updates.isActive !== undefined) {
+    if (isSelf && updates.isActive === false) {
+      throw new AppError('You cannot disable your own active account.', 400, 'SELF_ACTION_BLOCKED');
+    }
+    patch.isActive = Boolean(updates.isActive);
+    patch.accessRemovedAt = patch.isActive ? null : new Date();
+  }
+
+  if (updates.accountActivated !== undefined) {
+    patch.accountActivated = Boolean(updates.accountActivated);
+  }
+
+  if (updates.reset2fa === true) {
+    patch.totpEnabled = false;
+    patch.totpSecret = '';
+  }
+
+  await usersCol.updateOne({ email: targetEmail }, { $set: patch });
+
+  if (patch.isActive === false) {
+    const sessionsCol = await getDashboardCollection('user_sessions');
+    const sessions = await sessionsCol.find({ email: targetEmail }).toArray();
+    for (const s of sessions) {
+      if (s.sessionId) {
+        await sessionsCol.deleteOne({ sessionId: s.sessionId });
+      }
+    }
+  }
+
+  if (typeof dataStore.refresh === 'function') {
+    await dataStore.refresh();
+  }
+
+  const updated = await usersCol.findOne({ email: targetEmail });
+  const colleges = await dataStore.getColleges();
+  const collegesById = new Map(colleges.map((c) => [c.id, c]));
+  return formatUserAccount(updated, collegesById, colleges);
+}
+
+module.exports = {
+  hashInvitationToken,
+  listManagedUsers,
+  addSingleMail,
+  addBulkMails,
+  deleteMails,
+  sendInvitations,
+  setUserAccess,
+  superAdminUpdateUser
+};

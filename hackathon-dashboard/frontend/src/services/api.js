@@ -1,0 +1,241 @@
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+
+export class ApiError extends Error {
+  constructor(message, status, code, details = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+function buildQueryString(params = {}) {
+  const searchParams = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      searchParams.set(key, String(value).trim());
+    }
+  });
+  const qs = searchParams.toString();
+  return qs ? `?${qs}` : '';
+}
+
+async function apiRequest(endpoint, options = {}) {
+  const { method = 'GET', body = null } = options;
+
+  const fetchOptions = {
+    method,
+    credentials: 'include',
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json'
+    }
+  };
+
+  if (body !== null) {
+    fetchOptions.headers['Content-Type'] = 'application/json';
+    fetchOptions.body = JSON.stringify(body);
+  }
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, fetchOptions);
+  } catch (_networkErr) {
+    throw new ApiError(
+      'Unable to reach the backend API server on port 5000.',
+      0,
+      'NETWORK_ERROR'
+    );
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch (_parseErr) {
+    payload = null;
+  }
+
+  if (!response.ok || (payload && payload.success === false)) {
+    const errInfo = payload?.error || {};
+    throw new ApiError(
+      errInfo.message || `Request failed with status ${response.status}.`,
+      response.status,
+      errInfo.code || 'API_ERROR',
+      errInfo.details || null
+    );
+  }
+
+  return payload?.data;
+}
+
+export const api = {
+  getRegistrationColleges: ({ refresh = false } = {}) =>
+    apiRequest(`/auth/colleges${buildQueryString({ refresh: refresh ? '1' : '' })}`),
+  getInviteDetails: (token) =>
+    apiRequest(`/auth/invite${buildQueryString({ token })}`),
+  registerSendOtp: (payload) =>
+    apiRequest('/auth/register/send-otp', {
+      method: 'POST',
+      body: payload
+    }),
+  registerVerifyOtp: (email, otp) =>
+    apiRequest('/auth/register/verify-otp', {
+      method: 'POST',
+      body: { email, otp }
+    }),
+  registerVerify2fa: (email, code) =>
+    apiRequest('/auth/register/verify-2fa', {
+      method: 'POST',
+      body: { email, code }
+    }),
+  sendOtp: (email, { forceEmailOtp = false } = {}) =>
+    apiRequest('/auth/send-otp', {
+      method: 'POST',
+      body: { email, forceEmailOtp }
+    }),
+  verifyOtp: (email, otp) =>
+    apiRequest('/auth/verify-otp', {
+      method: 'POST',
+      body: { email, otp }
+    }),
+  verifyLoginEmailOtp: (email, otp) =>
+    apiRequest('/auth/login/verify-email-otp', {
+      method: 'POST',
+      body: { email, otp }
+    }),
+  confirmLogin2fa: (email, code) =>
+    apiRequest('/auth/login/confirm-2fa', {
+      method: 'POST',
+      body: { email, code }
+    }),
+  logout: () =>
+    apiRequest('/auth/logout', {
+      method: 'POST'
+    }),
+  getSession: () => apiRequest('/auth/session'),
+  getMe: () => apiRequest('/auth/me'),
+  getDashboardSummary: (collegeId = '', { refresh = false } = {}) =>
+    apiRequest(`/dashboard/summary${buildQueryString({ collegeId, refresh: refresh ? '1' : '' })}`),
+  getLeaderboard: (params = {}) =>
+    apiRequest(`/leaderboard${buildQueryString(params)}`),
+  exportLeaderboard: async (params = {}) => {
+    let response;
+    try {
+      response = await fetch(
+        `${API_BASE_URL}/leaderboard/export${buildQueryString(params)}`,
+        {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store'
+        }
+      );
+    } catch (_networkErr) {
+      throw new ApiError(
+        'Unable to reach the backend API server on port 5000.',
+        0,
+        'NETWORK_ERROR'
+      );
+    }
+
+    if (!response.ok) {
+      let payload = null;
+      try {
+        payload = await response.json();
+      } catch (_err) {
+        payload = null;
+      }
+      const errInfo = payload?.error || {};
+      throw new ApiError(
+        errInfo.message || `Export failed with status ${response.status}.`,
+        response.status,
+        errInfo.code || 'EXPORT_ERROR'
+      );
+    }
+
+    const disposition = response.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="([^"]+)"/i);
+    const ext = params.format === 'csv' ? 'csv' : 'xlsx';
+    const filename = match ? match[1] : `institutional-rank-table.${ext}`;
+    const blob = await response.blob();
+    return { blob, filename };
+  },
+  getTopThree: () => apiRequest('/leaderboard/top-three'),
+  getStudents: (params = {}) =>
+    apiRequest(`/students${buildQueryString(params)}`),
+  getStudentById: (id) =>
+    apiRequest(`/students/${encodeURIComponent(id)}`),
+  getColleges: (params = {}) =>
+    apiRequest(`/colleges${buildQueryString(params)}`),
+  getCollegeById: (id, { refresh = false } = {}) =>
+    apiRequest(`/colleges/${encodeURIComponent(id)}${buildQueryString({ refresh: refresh ? '1' : '' })}`),
+  getAdminSummary: ({ refresh = false } = {}) =>
+    apiRequest(`/admin/summary${buildQueryString({ refresh: refresh ? '1' : '' })}`),
+  getAdminMails: (params = {}) =>
+    apiRequest(`/admin/mails${buildQueryString(params)}`),
+  addSingleMail: (payload) =>
+    apiRequest('/admin/mails', {
+      method: 'POST',
+      body: payload
+    }),
+  addBulkMails: (payload) =>
+    apiRequest('/admin/mails/bulk', {
+      method: 'POST',
+      body: payload
+    }),
+  deleteAdminMails: (payload) =>
+    apiRequest('/admin/mails', {
+      method: 'DELETE',
+      body: payload
+    }),
+  sendMailInvitations: (payload) =>
+    apiRequest('/admin/mails/send-invitation', {
+      method: 'POST',
+      body: payload
+    }),
+  setMailAccess: (idOrEmail, isActive) =>
+    apiRequest(`/admin/mails/${encodeURIComponent(idOrEmail)}/access`, {
+      method: 'PATCH',
+      body: { isActive }
+    }),
+  getSuperAdminUsers: (params = {}) =>
+    apiRequest(`/super-admin/users${buildQueryString(params)}`),
+  updateSuperAdminUser: (idOrEmail, payload) =>
+    apiRequest(`/super-admin/users/${encodeURIComponent(idOrEmail)}`, {
+      method: 'PATCH',
+      body: payload
+    }),
+  deleteSuperAdminUser: (idOrEmail) =>
+    apiRequest(`/super-admin/users/${encodeURIComponent(idOrEmail)}`, {
+      method: 'DELETE'
+    }),
+  bulkDeleteSuperAdminUsers: (payload) =>
+    apiRequest('/super-admin/users', {
+      method: 'DELETE',
+      body: payload
+    })
+};
+
+export function formatDate(isoString) {
+  if (!isoString) return '—';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+}
+
+export function formatDateTime(isoString) {
+  if (!isoString) return '—';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}

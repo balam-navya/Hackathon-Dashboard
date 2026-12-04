@@ -1,0 +1,1336 @@
+.auth-page {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 28px;
+  overflow-x: hidden;
+  background-color: #C4C7F3;
+  transition:
+    background-color 1400ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 1300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-page-christmas {
+  padding: 24px 18px;
+  background-color: #0E2244;
+}
+
+/* ============================================================================
+   Standard Pastel Lavender Backdrop + Blurred Bottom-Right Decorative Cube
+   ============================================================================ */
+.standard-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(1.02);
+  will-change: opacity, transform;
+  transition:
+    opacity 1350ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1350ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 1350ms;
+}
+
+.standard-backdrop.is-active {
+  opacity: 1;
+  visibility: visible;
+  transform: scale(1);
+  transition:
+    opacity 1350ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1350ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+.standard-gradient-base {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    135deg,
+    #E3E5FC 0%,
+    #C7CAF4 42%,
+    #A2A7EC 100%
+  );
+}
+
+.standard-foreground-decor {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(20px, 20px, 0) scale(0.95);
+  will-change: opacity, transform;
+  transition:
+    opacity 1250ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1350ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 1350ms;
+}
+
+.standard-foreground-decor.is-active {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 1350ms cubic-bezier(0.22, 1, 0.36, 1) 80ms,
+    transform 1350ms cubic-bezier(0.22, 1, 0.36, 1) 80ms,
+    visibility 0s linear 0s;
+}
+
+.standard-corner-cube {
+  position: absolute;
+  right: -46px;
+  bottom: -86px;
+  width: clamp(230px, 22vw, 320px);
+  height: auto;
+  filter: blur(5.5px) drop-shadow(0 20px 36px rgba(68, 72, 150, 0.25));
+  transform: rotate(-14deg);
+}
+
+/* ============================================================================
+   Theme Toggle Button (Top Right Floating Pill)
+   ============================================================================ */
+.auth-theme-toggle-btn {
+  position: fixed;
+  top: 22px;
+  right: 26px;
+  z-index: 10;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid #E2E5F2;
+  background-color: #F9FAFE;
+  color: #4D5196;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(55, 58, 128, 0.08);
+  transition:
+    background-color 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-theme-toggle-btn:hover {
+  transform: translateY(-1px);
+  border-color: #7779D1;
+  background-color: #FFFFFF;
+}
+
+.auth-theme-toggle-btn.is-christmas {
+  border-color: rgba(255, 255, 255, 0.82);
+  background-color: rgba(255, 255, 255, 0.94);
+  color: #14532D;
+  box-shadow: 0 8px 24px rgba(6, 18, 38, 0.25);
+}
+
+.auth-theme-toggle-btn.is-christmas:hover {
+  border-color: #15803D;
+  background-color: #FFFFFF;
+}
+
+/* ============================================================================
+   Christmas Snowfall Video, Left Animated Santa & Right Steady Tree Backdrop
+   ============================================================================ */
+.christmas-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(1.025);
+  will-change: opacity, transform;
+  transition:
+    opacity 1400ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1400ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 1400ms;
+}
+
+.christmas-backdrop.is-active {
+  opacity: 1;
+  visibility: visible;
+  transform: scale(1);
+  transition:
+    opacity 1400ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1400ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+.christmas-video-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: contrast(1.08) saturate(1.06) brightness(1.02);
+  image-rendering: high-quality;
+}
+
+.christmas-scene-characters {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-width: 1500px;
+  margin: 0 auto;
+}
+
+.christmas-santa-stage {
+  position: absolute;
+  left: max(24px, calc(50% - 640px));
+  bottom: 14px;
+  width: clamp(235px, 22vw, 330px);
+  height: clamp(360px, 56vh, 490px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  filter: drop-shadow(0 18px 28px rgba(7, 17, 36, 0.36));
+  opacity: 0;
+  transform: translate3d(-40px, 12px, 0) scale(0.95);
+  will-change: opacity, transform;
+  transition:
+    opacity 1050ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.christmas-backdrop.is-active .christmas-santa-stage {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 1250ms cubic-bezier(0.22, 1, 0.36, 1) 180ms,
+    transform 1350ms cubic-bezier(0.22, 1, 0.36, 1) 180ms;
+}
+
+.christmas-santa-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  animation: santaFloatIdle 3.2s ease-in-out infinite;
+}
+
+.christmas-tree-stage {
+  position: absolute;
+  right: max(24px, calc(50% - 640px));
+  bottom: 10px;
+  width: clamp(305px, 27vw, 405px);
+  height: clamp(560px, 84vh, 710px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  filter: drop-shadow(0 20px 34px rgba(5, 16, 32, 0.42));
+  opacity: 0;
+  transform: translate3d(40px, 12px, 0) scale(0.95);
+  will-change: opacity, transform;
+  transition:
+    opacity 1050ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.christmas-backdrop.is-active .christmas-tree-stage {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 1250ms cubic-bezier(0.22, 1, 0.36, 1) 180ms,
+    transform 1350ms cubic-bezier(0.22, 1, 0.36, 1) 180ms;
+}
+
+.christmas-tree-glow {
+  position: absolute;
+  inset: 6% 10% 4%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(254, 240, 138, 0.42) 0%,
+    rgba(250, 204, 21, 0.18) 42%,
+    rgba(250, 204, 21, 0) 74%
+  );
+  filter: blur(18px);
+  animation: treeWarmShine 2.6s ease-in-out infinite alternate;
+  z-index: 0;
+}
+
+.tree-top-star-shine {
+  position: absolute;
+  top: 7.5%;
+  left: 50%;
+  width: 135px;
+  height: 135px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 251, 214, 0.94) 0%,
+    rgba(250, 204, 21, 0.6) 28%,
+    rgba(250, 204, 21, 0.16) 58%,
+    rgba(250, 204, 21, 0) 76%
+  );
+  filter: blur(5px);
+  z-index: 0;
+  animation: starTopShine 2.1s ease-in-out infinite alternate;
+}
+
+.tree-star-beam {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 251, 214, 0), rgba(255, 251, 214, 0.9), rgba(255, 251, 214, 0));
+  transform: translate(-50%, -50%);
+}
+
+.tree-star-beam-h {
+  width: 112px;
+  height: 4px;
+}
+
+.tree-star-beam-v {
+  width: 112px;
+  height: 4px;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.christmas-tree-img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: brightness(1.06) contrast(1.06) saturate(1.08);
+}
+
+.christmas-tree-sparkles {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+.tree-sparkle-star {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(0.75);
+  animation: sparkleTwinkle 1.9s ease-in-out infinite alternate;
+}
+
+.tree-sparkle-gold {
+  color: #FEF08A;
+  filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.95));
+}
+
+.tree-sparkle-warm {
+  color: #FFFFFF;
+  filter: drop-shadow(0 0 10px rgba(254, 240, 138, 0.98));
+}
+
+@keyframes santaFloatIdle {
+  0%, 100% {
+    transform: perspective(900px) translateY(0px) rotateY(-4deg) rotate(-0.8deg);
+  }
+  50% {
+    transform: perspective(900px) translateY(-10px) rotateY(4deg) rotate(0.9deg);
+  }
+}
+
+@keyframes treeWarmShine {
+  0% {
+    opacity: 0.68;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+@keyframes starTopShine {
+  0% {
+    opacity: 0.72;
+    transform: translate(-50%, -50%) scale(0.92) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.16) rotate(10deg);
+  }
+}
+
+@keyframes sparkleTwinkle {
+  0% {
+    opacity: 0.25;
+    transform: translate(-50%, -50%) scale(0.55) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.22) rotate(22deg);
+  }
+}
+
+@keyframes cubeFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+/* ============================================================================
+   Floating Split Container in Standard <-> Centered Card in Christmas
+   ============================================================================ */
+.auth-layout-frame {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 1020px;
+  min-height: 560px;
+  margin: auto;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 0;
+  border-radius: 26px;
+  background: transparent;
+  transition:
+    max-width 1300ms cubic-bezier(0.22, 1, 0.36, 1),
+    min-height 1300ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 1300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-layout-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    155deg,
+    #7377CE 0%,
+    #8286D8 54%,
+    #9094E2 100%
+  );
+  box-shadow:
+    0 32px 74px rgba(68, 72, 152, 0.28),
+    0 8px 24px rgba(84, 88, 168, 0.14);
+  opacity: 1;
+  will-change: opacity;
+  transition: opacity 1200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-lavender-aside {
+  position: relative;
+  width: 35%;
+  flex: 0 0 35%;
+  min-height: 100%;
+  padding: 34px 20px 28px 34px;
+  border-radius: 26px 0 0 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  overflow: visible;
+  z-index: 5;
+  pointer-events: none;
+  will-change: opacity, transform, flex-basis, width;
+  transition:
+    width 1250ms cubic-bezier(0.22, 1, 0.36, 1),
+    flex-basis 1250ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 1250ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 680ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 1050ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-aside-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  width: 245px;
+  max-width: 245px;
+  flex-shrink: 0;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 540ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 780ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-aside-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.auth-aside-mark-img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.auth-aside-tagline {
+  margin: 0;
+  font-size: 17.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.96);
+  letter-spacing: -0.01em;
+}
+
+.auth-aside-visual-wrap {
+  position: absolute;
+  bottom: 5%;
+  right: 0;
+  width: clamp(295px, 29vw, 372px);
+  transform: translateX(18%) scale(1);
+  opacity: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+  will-change: opacity, transform;
+  transition:
+    opacity 620ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 860ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-lavender-cubes-img {
+  width: 100%;
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 24px 36px rgba(43, 45, 118, 0.34));
+  animation: cubeFloat 5.2s ease-in-out infinite;
+}
+
+/* White Right Sheet inside Floating Container <-> Compact Card in Christmas */
+.auth-single-card {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 65%;
+  width: 65%;
+  max-width: 100%;
+  min-height: 100%;
+  margin: 0;
+  color-scheme: light;
+  background-color: #FFFFFF;
+  border: 2px solid transparent;
+  border-radius: 26px;
+  padding: 40px 54px 28px 98px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  box-shadow: -14px 0 38px rgba(52, 56, 134, 0.14);
+  transition:
+    width 1300ms cubic-bezier(0.22, 1, 0.36, 1),
+    flex-basis 1300ms cubic-bezier(0.22, 1, 0.36, 1),
+    padding 1300ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 1300ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 1200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-form-container {
+  width: 100%;
+  max-width: 390px;
+  margin: auto;
+}
+
+.auth-brand-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-bottom: 18px;
+}
+
+.auth-brand-img {
+  width: 170px;
+  height: auto;
+  display: block;
+}
+
+.auth-form-title {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #1E2046;
+  letter-spacing: -0.02em;
+  transition: color 1150ms cubic-bezier(0.22, 1, 0.36, 1), font-size 1200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-form-subtitle {
+  margin: 0 0 20px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #6B6F8C;
+  transition: color 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 18px;
+  color: #8A8EA9;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  transition: color 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background-color: #E7E8F3;
+  transition: background-color 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.auth-line-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.auth-line-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #4D5174;
+  transition: color 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-line-input {
+  width: 100%;
+  height: 40px;
+  padding: 6px 2px;
+  border: none;
+  border-bottom: 1.5px solid #DFE2F0;
+  border-radius: 0;
+  background-color: #FFFFFF;
+  color: #1E2046;
+  caret-color: #1E2046;
+  cursor: text;
+  font-size: 14px;
+  transition:
+    border-color 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-line-input:-webkit-autofill {
+  -webkit-text-fill-color: #1E2046;
+  caret-color: #1E2046;
+  box-shadow: 0 0 0 1000px #FFFFFF inset;
+}
+
+.auth-line-input::placeholder {
+  color: #9FA3BC;
+  transition: color 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-line-input:focus {
+  outline: none;
+  border-bottom-color: #7477CF;
+}
+
+/* Primary CTA matching Periwinkle Gradient <-> Green Christmas Gradient */
+.auth-primary-cta {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 43px;
+  border: none;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #7275CF 0%, #8386DD 100%);
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 10px 22px rgba(114, 117, 207, 0.28);
+  transition:
+    box-shadow 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms ease,
+    filter 180ms ease;
+}
+
+.auth-primary-cta::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, #16A34A 0%, #15803D 55%, #14532D 100%);
+  opacity: 0;
+  transition: opacity 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 0;
+}
+
+.auth-primary-cta > span {
+  position: relative;
+  z-index: 1;
+}
+
+.auth-primary-cta:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 26px rgba(114, 117, 207, 0.36);
+  filter: brightness(1.04);
+}
+
+.auth-primary-cta:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.auth-outline-cta {
+  width: 100%;
+  height: 42px;
+  border: 1.5px solid #DFE2F0;
+  border-radius: 10px;
+  background-color: #FFFFFF;
+  color: #5559A6;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background-color 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms ease;
+}
+
+.auth-outline-cta:hover {
+  background-color: #F6F7FD;
+  border-color: #7477CF;
+  color: #3F4294;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(114, 117, 207, 0.14);
+}
+
+.auth-optional-hint {
+  font-weight: 400;
+  color: #8A8EA9;
+  font-size: 11px;
+}
+
+.auth-required-mark {
+  color: #DC2626;
+  font-weight: 700;
+  margin-left: 2px;
+}
+
+.auth-line-select {
+  width: 100%;
+  height: 40px;
+  padding: 6px 2px;
+  border: none;
+  border-bottom: 1.5px solid #DFE2F0;
+  border-radius: 0;
+  background-color: transparent;
+  color: #1E2046;
+  font-size: 13.5px;
+  cursor: pointer;
+  transition:
+    border-color 1150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 1150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-line-select:focus {
+  outline: none;
+  border-bottom-color: #7477CF;
+}
+
+.auth-line-textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 10px;
+  border: 1.5px solid #DFE2F0;
+  border-radius: 9px;
+  background-color: #FAFBFD;
+  color: #1E2046;
+  caret-color: #1E2046;
+  cursor: text;
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  resize: vertical;
+  transition:
+    border-color 220ms ease,
+    background-color 220ms ease,
+    color 850ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-line-textarea::placeholder {
+  color: #9FA3BC;
+}
+
+.auth-line-textarea:focus {
+  outline: none;
+  border-color: #7477CF;
+  background-color: #FFFFFF;
+}
+
+.register-stepper {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.register-step-pill {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #E7E8F3;
+  background-color: #F8F9FD;
+  color: #8286A3;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+  transition:
+    background-color 220ms ease,
+    border-color 220ms ease,
+    color 220ms ease;
+}
+
+.register-step-pill.is-active {
+  background-color: #EEF0FD;
+  border-color: #7477CF;
+  color: #3F4294;
+}
+
+.register-step-pill.is-done {
+  background-color: #ECFDF5;
+  border-color: #A7F3D0;
+  color: #065F46;
+}
+
+.pending-college-meta {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: #6B6F8C;
+}
+
+.auth-footer-link-row {
+  display: flex;
+  justify-content: center;
+}
+
+.auth-full-btn {
+  width: 100%;
+}
+
+.auth-qr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #E2E4F3;
+  background-color: #F8F9FE;
+  gap: 8px;
+}
+
+.auth-qr-frame {
+  padding: 8px;
+  border-radius: 10px;
+  background-color: #FFFFFF;
+  border: 1px solid #E7E8F3;
+  box-shadow: 0 4px 12px rgba(68, 72, 152, 0.08);
+}
+
+.auth-qr-img {
+  width: 156px;
+  height: 156px;
+  display: block;
+}
+
+.auth-qr-instructions {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #4D5174;
+}
+
+.auth-qr-key-toggle {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5559A6;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.auth-qr-manual {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background-color: #FFFFFF;
+  border: 1px dashed #CBD5E1;
+  font-size: 11.5px;
+  word-break: break-all;
+  color: #1E2046;
+}
+
+.auth-field-retry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.auth-field-error-text {
+  font-size: 11.5px;
+  color: #B91C1C;
+}
+
+.auth-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1.5px solid #DFE2F0;
+  background-color: #FFFFFF;
+  color: #4D5174;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 850ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 850ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 850ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-secondary-btn:hover:not(:disabled) {
+  background-color: #F6F7FD;
+  border-color: #7477CF;
+  color: #1E2046;
+}
+
+.auth-secondary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.auth-sheet-footer {
+  width: 100%;
+  max-width: 430px;
+  margin: 0 auto;
+  padding-top: 14px;
+  border-top: 1px solid #ECEEF7;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: #8286A3;
+  transition:
+    border-color 850ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 850ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pending-account-chip {
+  background-color: #F6F7FD;
+  border: 1px solid #E2E4F3;
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: #4D5174;
+  transition:
+    background-color 850ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 850ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 850ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pending-account-chip strong {
+  color: #1E2046;
+  font-weight: 700;
+  transition: color 850ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.otp-input {
+  width: 100%;
+  height: 44px;
+  border: 1.5px solid #DFE2F0;
+  border-radius: 9px;
+  background-color: #FFFFFF;
+  font-family: 'Consolas', 'Courier New', monospace;
+  font-size: 21px;
+  letter-spacing: 0.3em;
+  text-align: center;
+  font-weight: 600;
+  color: #1E2046;
+  caret-color: #1E2046;
+  cursor: text;
+  transition:
+    border-color 850ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 850ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease;
+}
+
+.otp-input:focus {
+  outline: none;
+  border-color: #7477CF;
+  box-shadow: 0 0 0 3px rgba(116, 119, 207, 0.16);
+}
+
+.otp-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* ============================================================================
+   Christmas Mode Morph (Centered Green & White Card over Snowfall + Santa/Tree)
+   ============================================================================ */
+.auth-page-christmas .auth-layout-frame {
+  max-width: 440px;
+  min-height: 420px;
+  border-radius: 20px;
+}
+
+.auth-page-christmas .auth-layout-frame::before {
+  opacity: 0;
+}
+
+.auth-page-christmas .auth-lavender-aside {
+  width: 0;
+  flex: 0 0 0px;
+  padding: 0;
+  opacity: 0;
+  transform: translate3d(-44px, 0, 0);
+  pointer-events: none;
+}
+
+.auth-page-christmas .auth-aside-header {
+  opacity: 0;
+  transform: translate3d(-24px, 0, 0) scale(0.92);
+}
+
+.auth-page-christmas .auth-aside-visual-wrap {
+  opacity: 0;
+  transform: translateX(0) scale(0.86);
+}
+
+.auth-page-christmas .auth-single-card {
+  width: 100%;
+  flex: 1 1 100%;
+  min-height: 100%;
+  margin: 0;
+  padding: 28px 32px 22px;
+  border-color: #15803D;
+  border-radius: 20px;
+  box-shadow:
+    0 24px 56px rgba(6, 18, 38, 0.34),
+    0 6px 18px rgba(21, 128, 61, 0.16);
+}
+
+.auth-page-christmas .auth-form-title {
+  font-size: 20px;
+  color: #14532D;
+}
+
+.auth-page-christmas .auth-form-subtitle {
+  color: #166534;
+}
+
+.auth-page-christmas .auth-divider {
+  color: #15803D;
+}
+
+.auth-page-christmas .auth-divider::before,
+.auth-page-christmas .auth-divider::after {
+  background-color: #BBF7D0;
+}
+
+.auth-page-christmas .auth-line-label {
+  color: #14532D;
+}
+
+.auth-page-christmas .auth-line-input {
+  border-bottom-color: #86EFAC;
+  color: #14532D;
+  caret-color: #14532D;
+  cursor: text;
+}
+
+.auth-page-christmas .auth-line-input::placeholder {
+  color: #6B9E7E;
+}
+
+.auth-page-christmas .auth-line-input:focus {
+  border-bottom-color: #15803D;
+}
+
+.auth-page-christmas .auth-primary-cta {
+  box-shadow: 0 6px 16px rgba(21, 128, 61, 0.24);
+}
+
+.auth-page-christmas .auth-primary-cta::before {
+  opacity: 1;
+}
+
+.auth-page-christmas .auth-primary-cta:hover:not(:disabled) {
+  box-shadow: 0 10px 22px rgba(21, 128, 61, 0.32);
+}
+
+.auth-page-christmas .auth-outline-cta {
+  background-color: #FFFFFF;
+  border-color: #15803D;
+  color: #15803D;
+}
+
+.auth-page-christmas .auth-outline-cta:hover {
+  background-color: #F0FDF4;
+  border-color: #14532D;
+  color: #14532D;
+  box-shadow: 0 6px 14px rgba(21, 128, 61, 0.14);
+}
+
+.auth-page-christmas .auth-line-select {
+  border-bottom-color: #86EFAC;
+  color: #14532D;
+}
+
+.auth-page-christmas .auth-line-select:focus {
+  border-bottom-color: #15803D;
+}
+
+.auth-page-christmas .auth-line-textarea {
+  border-color: #86EFAC;
+  background-color: #F7FEF9;
+  color: #14532D;
+  caret-color: #14532D;
+  cursor: text;
+}
+
+.auth-page-christmas .auth-line-textarea::placeholder {
+  color: #6B9E7E;
+}
+
+.auth-page-christmas .auth-line-textarea:focus {
+  border-color: #15803D;
+  background-color: #FFFFFF;
+}
+
+.auth-page-christmas .register-step-pill {
+  border-color: #DCFCE7;
+  background-color: #F7FEF9;
+  color: #166534;
+}
+
+.auth-page-christmas .register-step-pill.is-active {
+  background-color: #DCFCE7;
+  border-color: #15803D;
+  color: #14532D;
+}
+
+.auth-page-christmas .auth-qr-card {
+  background-color: #F0FDF4;
+  border-color: #86EFAC;
+}
+
+.auth-page-christmas .auth-qr-instructions {
+  color: #166534;
+}
+
+.auth-page-christmas .auth-qr-key-toggle {
+  color: #15803D;
+}
+
+.auth-page-christmas .auth-secondary-btn {
+  border-color: #15803D;
+  color: #15803D;
+}
+
+.auth-page-christmas .auth-secondary-btn:hover:not(:disabled) {
+  background-color: #F0FDF4;
+  border-color: #14532D;
+  color: #14532D;
+}
+
+.auth-page-christmas .auth-sheet-footer {
+  border-top-color: #DCFCE7;
+  color: #166534;
+}
+
+.auth-page-christmas .pending-account-chip {
+  background-color: #F0FDF4;
+  border-color: #86EFAC;
+  color: #166534;
+}
+
+.auth-page-christmas .pending-account-chip strong {
+  color: #14532D;
+}
+
+.auth-page-christmas .otp-input {
+  border-color: #86EFAC;
+  color: #14532D;
+  caret-color: #14532D;
+  cursor: text;
+}
+
+.auth-page-christmas .otp-input:focus {
+  border-color: #15803D;
+  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.14);
+}
+
+@media (max-width: 1180px) {
+  .auth-aside-visual-wrap {
+    bottom: 6%;
+    right: 0;
+    width: clamp(255px, 28vw, 330px);
+    transform: translateX(18%);
+  }
+
+  .auth-single-card {
+    padding: 36px 40px 24px 88px;
+  }
+
+  .christmas-santa-stage {
+    width: 210px;
+    height: 360px;
+    left: 14px;
+    bottom: 8px;
+  }
+
+  .christmas-tree-stage {
+    width: 270px;
+    height: 520px;
+    right: 14px;
+    bottom: 6px;
+  }
+}
+
+@media (max-width: 860px) {
+  .auth-page {
+    padding: 20px 14px;
+  }
+
+  .auth-layout-frame {
+    flex-direction: column;
+    min-height: auto;
+    border-radius: 22px;
+  }
+
+  .auth-lavender-aside {
+    width: 100%;
+    flex: none;
+    min-height: auto;
+    max-height: 220px;
+    padding: 22px 22px 18px;
+    border-radius: 22px 22px 0 0;
+    overflow: hidden;
+    transition:
+      max-height 1250ms cubic-bezier(0.22, 1, 0.36, 1),
+      padding 1250ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 680ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 1050ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .auth-page-christmas .auth-lavender-aside {
+    width: 100%;
+    flex: none;
+    max-height: 0;
+    padding: 0;
+    transform: translate3d(0, -16px, 0);
+  }
+
+  .auth-aside-visual-wrap {
+    display: none;
+  }
+
+  .auth-single-card {
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: auto;
+    border-radius: 22px;
+    padding: 28px 22px 24px;
+  }
+
+  .standard-corner-cube {
+    width: 185px;
+    right: -36px;
+    bottom: -60px;
+  }
+
+  .auth-theme-toggle-btn {
+    top: 14px;
+    right: 14px;
+    height: 34px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+
+  .christmas-santa-stage {
+    width: 130px;
+    height: 220px;
+    left: 4px;
+    bottom: 4px;
+    opacity: 0.88;
+  }
+
+  .christmas-tree-stage {
+    width: 175px;
+    height: 330px;
+    right: 4px;
+    bottom: 2px;
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-lavender-cubes-img,
+  .christmas-santa-img,
+  .christmas-tree-glow,
+  .tree-top-star-shine,
+  .tree-sparkle-star {
+    animation: none !important;
+  }
+
+  .auth-page,
+  .auth-layout-frame,
+  .auth-layout-frame::before,
+  .auth-lavender-aside,
+  .auth-aside-header,
+  .auth-aside-visual-wrap,
+  .standard-backdrop,
+  .standard-foreground-decor,
+  .christmas-backdrop,
+  .christmas-santa-stage,
+  .christmas-tree-stage,
+  .auth-single-card,
+  .auth-primary-cta::before {
+    transition: none !important;
+  }
+}
