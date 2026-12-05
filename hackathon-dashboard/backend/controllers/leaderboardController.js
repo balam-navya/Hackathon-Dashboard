@@ -51,7 +51,9 @@ async function exportLeaderboard(req, res, next) {
       'College Name',
       'Code',
       'Location',
-      'Completed Registrations',
+      'Registrations',
+      'Pending',
+      'Completed',
       'Rate (%)',
       'Status',
       'Status Score'
@@ -60,7 +62,8 @@ async function exportLeaderboard(req, res, next) {
     const rows = items.map((item) => {
       const totalRegs = item.totalRegistrations ?? 0;
       const submittedRegs = item.submittedRegistrations ?? totalRegs;
-      const verifiedCount = item.completedCount ?? 0;
+      const pendingCount = item.pendingTotal ?? Math.max(0, submittedRegs - totalRegs);
+      const verifiedCount = item.completedCount ?? totalRegs;
       const ratePct =
         typeof item.completionRate === 'number'
           ? item.completionRate
@@ -72,7 +75,9 @@ async function exportLeaderboard(req, res, next) {
         item.collegeName,
         item.code,
         item.district || (item.city && item.city !== '—' ? `${item.city}, ${item.state}` : 'Unknown'),
-        totalRegs,
+        submittedRegs,
+        pendingCount,
+        verifiedCount,
         ratePct,
         item.performanceTier || 'Zero',
         item.performanceScore ?? 0

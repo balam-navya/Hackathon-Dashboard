@@ -50,6 +50,7 @@ const config = {
   mongo: {
     externalReadOnly: process.env.EXTERNAL_CLUSTERS_READ_ONLY !== 'false',
     strictDashboardIsolation: process.env.STRICT_READ_ONLY_CLUSTERS === 'true',
+    curatedCollegesOnly: process.env.CURATED_COLLEGES_ONLY !== 'false',
     cluster2CollegesOnly: process.env.CLUSTER2_COLLEGES_ONLY !== 'false',
     dashboardUri:
       process.env.DASHBOARD_MONGODB_URI ||

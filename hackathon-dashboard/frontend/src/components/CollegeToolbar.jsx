@@ -51,9 +51,25 @@ export const SORT_PRESETS = [
     sortOrder: 'asc'
   },
   {
+    key: 'submittedRegistrations:desc',
+    label: 'Registrations (High to Low)',
+    shortLabel: 'Registrations',
+    direction: 'High → Low',
+    sortBy: 'submittedRegistrations',
+    sortOrder: 'desc'
+  },
+  {
+    key: 'pendingTotal:desc',
+    label: 'Pending (High to Low)',
+    shortLabel: 'Pending',
+    direction: 'High → Low',
+    sortBy: 'pendingTotal',
+    sortOrder: 'desc'
+  },
+  {
     key: 'totalRegistrations:desc',
-    label: 'Completed Registrations (High to Low)',
-    shortLabel: 'Completed Regs',
+    label: 'Completed (High to Low)',
+    shortLabel: 'Completed',
     direction: 'High → Low',
     sortBy: 'totalRegistrations',
     sortOrder: 'desc'

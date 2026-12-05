@@ -155,7 +155,9 @@ function resolveCollegeId(rawCollegeRef, collegesLookup = [], fallback = '') {
       c.shortName.toLowerCase() === refLower ||
       (refKey &&
         (normalizeCollegeNameKey(c.name) === refKey ||
-          normalizeCollegeNameKey(c.shortName) === refKey))
+          normalizeCollegeNameKey(c.shortName) === refKey ||
+          (Array.isArray(c.aliases) &&
+            c.aliases.some((alias) => normalizeCollegeNameKey(alias) === refKey))))
   );
   return matched ? matched.id : rawCollegeRef;
 }

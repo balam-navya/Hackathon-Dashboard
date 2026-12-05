@@ -326,6 +326,9 @@ async function computeRankingsBundle() {
     if (b.completionRate !== a.completionRate) {
       return b.completionRate - a.completionRate;
     }
+    if ((b.submittedRegistrations ?? 0) !== (a.submittedRegistrations ?? 0)) {
+      return (b.submittedRegistrations ?? 0) - (a.submittedRegistrations ?? 0);
+    }
     if (b.teamCount !== a.teamCount) {
       return b.teamCount - a.teamCount;
     }
@@ -423,6 +426,9 @@ function filterAndSortRankings(
     }
     let cmp = 0;
     switch (sortBy) {
+      case 'submittedRegistrations':
+        cmp = (a.submittedRegistrations ?? 0) - (b.submittedRegistrations ?? 0);
+        break;
       case 'totalRegistrations':
         cmp = a.totalRegistrations - b.totalRegistrations;
         break;

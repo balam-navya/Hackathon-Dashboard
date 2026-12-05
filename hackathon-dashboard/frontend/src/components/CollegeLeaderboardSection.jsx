@@ -557,11 +557,25 @@ export default function CollegeLeaderboardSection({
                     <th className="col-code">Code</th>
                     <th className="col-district">Location</th>
                     <th
-                      className="sortable col-metric"
+                      className="sortable col-metric-sm"
+                      title="Total submitted student registrations for this institution"
+                      onClick={() => handleHeaderSort('submittedRegistrations')}
+                    >
+                      {renderSortHeader('Registrations', 'submittedRegistrations')}
+                    </th>
+                    <th
+                      className="sortable col-metric-sm"
+                      title="Pending payment or verification registrations"
+                      onClick={() => handleHeaderSort('pendingTotal')}
+                    >
+                      {renderSortHeader('Pending', 'pendingTotal')}
+                    </th>
+                    <th
+                      className="sortable col-metric-sm"
                       title="Counted only when payment_status is success and registrationCompleted is true"
                       onClick={() => handleHeaderSort('totalRegistrations')}
                     >
-                      {renderSortHeader('Completed Registrations', 'totalRegistrations')}
+                      {renderSortHeader('Completed', 'totalRegistrations')}
                     </th>
                     <th className="sortable col-metric-sm" onClick={() => handleHeaderSort('completionRate')}>
                       {renderSortHeader('Rate (%)', 'completionRate')}
@@ -573,7 +587,7 @@ export default function CollegeLeaderboardSection({
                 <tbody>
                   {data.items.length === 0 ? (
                     <tr>
-                      <td colSpan={isAdminRole ? 9 : 8} className="empty-state">
+                      <td colSpan={isAdminRole ? 11 : 10} className="empty-state">
                         {searchInput.trim() || districtFilter || performanceFilter !== 'all'
                           ? 'No institutions match the active location, performance, or search filters.'
                           : 'No participating colleges or registrations found yet.'}
@@ -582,6 +596,10 @@ export default function CollegeLeaderboardSection({
                   ) : (
                     data.items.map((item) => {
                       const totalRegs = item.totalRegistrations ?? 0;
+                      const submittedRegs = item.submittedRegistrations ?? totalRegs;
+                      const pendingCount =
+                        item.pendingTotal ?? item.pendingCount ?? Math.max(0, submittedRegs - totalRegs);
+                      const completedCount = item.completedCount ?? totalRegs;
                       const ratePct = getVerifiedRate(item);
                       const statusTier = getRateStatusTier(ratePct);
                       const displayLocation = getDisplayLocation(item);
@@ -642,8 +660,14 @@ export default function CollegeLeaderboardSection({
                               {displayLocation}
                             </span>
                           </td>
-                          <td className="col-metric">
-                            <strong>{totalRegs}</strong>
+                          <td className="col-metric-sm">
+                            <strong>{submittedRegs}</strong>
+                          </td>
+                          <td className="col-metric-sm">
+                            <span>{pendingCount}</span>
+                          </td>
+                          <td className="col-metric-sm">
+                            <strong>{completedCount}</strong>
                           </td>
                           <td className="col-metric-sm">
                             <strong>{ratePct}%</strong>

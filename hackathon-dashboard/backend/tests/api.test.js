@@ -10,6 +10,7 @@ process.env.EMAIL_PACE_MS = '0';
 process.env.STRICT_ENV_ADMIN_ALLOWLIST = 'false';
 process.env.SUPER_ADMIN_EMAILS = '';
 process.env.ADMIN_EMAILS = '';
+process.env.CURATED_COLLEGES_ONLY = 'false';
 process.env.CLUSTER2_COLLEGES_ONLY = 'false';
 
 const config = require('../config/env');
@@ -1022,7 +1023,7 @@ test('Andhra Pradesh 29 districts, pending verification completionRate (0%), and
     assert.equal(csvRes.status, 200);
     assert.match(csvRes.headers.get('content-type') || '', /text\/csv/i);
     const csvText = await csvRes.text();
-    assert.ok(csvText.includes('Rank,College Name,Code,Location,Completed Registrations,Rate (%),Status,Status Score'));
+    assert.ok(csvText.includes('Rank,College Name,Code,Location,Registrations,Pending,Completed,Rate (%),Status,Status Score'));
     assert.ok(csvText.includes('College One'));
     assert.ok(csvText.includes('College Two'));
 
@@ -2234,6 +2235,65 @@ test('CLUSTER2_COLLEGES_ONLY fetches strictly from cluster2.colleges without cus
     );
   } finally {
     process.env.CLUSTER2_COLLEGES_ONLY = prevFlag;
+    db.getDb = originalGetDb;
+    await mongoDataStore.refresh();
+  }
+});
+
+test('CURATED_COLLEGES_ONLY serves only the 58 curated institutions and scopes registrations/pending/completed to them', async () => {
+  const mongoDataStore = require('../services/mongoDataStore');
+  const prevCurated = process.env.CURATED_COLLEGES_ONLY;
+  const originalGetDb = db.getDb;
+
+  const fakeClusters = {
+    dashboard: {},
+    cluster1: {},
+    cluster2: {
+      colleges: [
+        { _id: 'C2-LENDI', name: 'LENDI INSTITUTE OF ENGINEERING AAND TECHNOLOGY', code: 'LIET' },
+        { _id: 'C2-OTHER', name: 'Unlisted Outside College', code: 'OTHER' }
+      ],
+      registrations: [
+        {
+          _id: 'R1',
+          collegeName: 'LENDI INSTITUTE OF ENGINEERING AAND TECHNOLOGY',
+          payment_status: 'pending',
+          registrationCompleted: false,
+          status: 'Pending Verification'
+        },
+        {
+          _id: 'R2',
+          collegeName: 'MITS DEEMED TO UNIVERSITY',
+          payment_status: 'success',
+          registrationCompleted: true,
+          status: 'Confirmed'
+        },
+        {
+          _id: 'R3',
+          collegeName: 'Unlisted Outside College',
+          payment_status: 'pending',
+          registrationCompleted: false,
+          status: 'Pending Verification'
+        }
+      ]
+    },
+    cluster3: {}
+  };
+
+  process.env.CURATED_COLLEGES_ONLY = 'true';
+  db.getDb = async (key) => ({
+    collection: (name) => makeFakeCollection((fakeClusters[key] && fakeClusters[key][name]) || [])
+  });
+
+  try {
+    await mongoDataStore.refresh();
+    const colleges = await mongoDataStore.getColleges();
+    const regs = await mongoDataStore.getRegistrations();
+    assert.equal(colleges.length, 58);
+    assert.equal(regs.length, 2, 'Should exclude Unlisted Outside College registrations');
+    assert.ok(colleges.some((c) => c.id === 'C2-LENDI' && c.name === 'Lendi Institute of engineering and technology'));
+  } finally {
+    process.env.CURATED_COLLEGES_ONLY = prevCurated;
     db.getDb = originalGetDb;
     await mongoDataStore.refresh();
   }

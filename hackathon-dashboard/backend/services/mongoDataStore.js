@@ -1,6 +1,7 @@
 const config = require('../config/env');
 const db = require('../config/db');
 const { ROLES } = require('../config/constants');
+const { getCuratedColleges } = require('../config/curatedColleges');
 const {
   normalizeCollegeNameKey,
   normalizeCollegeDoc,
@@ -570,23 +571,30 @@ async function loadSnapshot(forceRefresh = false) {
       })
     );
 
+    const curatedCollegesOnly =
+      process.env.CURATED_COLLEGES_ONLY !== undefined
+        ? process.env.CURATED_COLLEGES_ONLY !== 'false'
+        : Boolean(config.mongo.curatedCollegesOnly);
     const cluster2CollegesOnly =
       process.env.CLUSTER2_COLLEGES_ONLY !== undefined
         ? process.env.CLUSTER2_COLLEGES_ONLY !== 'false'
         : Boolean(config.mongo.cluster2CollegesOnly);
 
     const cluster2Result = perClusterResults.find((r) => r.clusterKey === 'cluster2');
-    const rawCollegeEntries = cluster2CollegesOnly
-      ? cluster2Result?.colleges || []
-      : [
-          ...perClusterResults.flatMap((r) => r.colleges),
-          ...rawCustomColleges.map((doc) => ({ clusterKey: 'dashboard', doc }))
-        ];
+    const rawCollegeEntries =
+      curatedCollegesOnly || cluster2CollegesOnly
+        ? cluster2Result?.colleges || []
+        : [
+            ...perClusterResults.flatMap((r) => r.colleges),
+            ...rawCustomColleges.map((doc) => ({ clusterKey: 'dashboard', doc }))
+          ];
     const rawStudentEntries = perClusterResults.flatMap((r) => r.students);
     const rawExternalUserEntries = perClusterResults.flatMap((r) => r.users);
     const rawRegEntries = perClusterResults.flatMap((r) => r.registrations);
 
-    const allColleges = cluster2CollegesOnly
+    const allColleges = curatedCollegesOnly
+      ? getCuratedColleges(buildCluster2CollegesOnly(rawCollegeEntries))
+      : cluster2CollegesOnly
       ? buildCluster2CollegesOnly(rawCollegeEntries)
       : ensureFallbackColleges(
           mergeCollegesAcrossClusters(rawCollegeEntries),
@@ -700,11 +708,15 @@ async function loadSnapshot(forceRefresh = false) {
     const { registrations: mergedRegs, rawDocsAligned: mergedRawDocs } =
       mergeRegistrationsAcrossClusters(rawRegEntries, allColleges);
 
+    const activeCollegeIds = new Set(colleges.map((c) => c.id));
     const registrations = [];
     const rawDocsAligned = [];
     for (let i = 0; i < mergedRegs.length; i += 1) {
       const reg = mergedRegs[i];
       if (reg.collegeId && isCollegeDeleted({ id: reg.collegeId }, deletedMatcher)) {
+        continue;
+      }
+      if (curatedCollegesOnly && (!reg.collegeId || !activeCollegeIds.has(reg.collegeId))) {
         continue;
       }
       registrations.push(reg);
@@ -717,7 +729,15 @@ async function loadSnapshot(forceRefresh = false) {
       rawExternalUserEntries,
       rawStudentEntries,
       allColleges
-    ).filter((s) => !s.collegeId || !isCollegeDeleted({ id: s.collegeId }, deletedMatcher));
+    ).filter((s) => {
+      if (s.collegeId && isCollegeDeleted({ id: s.collegeId }, deletedMatcher)) {
+        return false;
+      }
+      if (curatedCollegesOnly && (!s.collegeId || !activeCollegeIds.has(s.collegeId))) {
+        return false;
+      }
+      return true;
+    });
 
     const snapshot = {
       colleges,
