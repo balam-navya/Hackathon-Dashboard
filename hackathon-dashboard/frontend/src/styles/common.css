@@ -1346,6 +1346,12 @@ code {
   white-space: nowrap;
 }
 
+.data-table.rank-table-aligned .col-action {
+  width: 96px;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .data-table.rank-table-aligned tbody tr.compared-row {
   background-color: #EEF2FF;
 }

@@ -10,6 +10,7 @@ router.use(requireAuth, requireRoles(...ADMIN_ROLES));
 
 router.get('/summary', adminController.getAdminSummary);
 router.get('/colleges', adminController.getAdminColleges);
+router.delete('/colleges/:id', adminController.deleteAdminCollege);
 router.get('/users', adminController.getAdminUsers);
 router.post('/users', adminController.registerPortalUser);
 

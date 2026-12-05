@@ -288,7 +288,10 @@ export default function DashboardPage() {
           )}
 
           {/* Your College Position Banner + Searchable/Filterable Leaderboard Table */}
-          <CollegeLeaderboardSection refreshTrigger={refreshTick} />
+          <CollegeLeaderboardSection
+            refreshTrigger={refreshTick}
+            onCollegeDeleted={() => fetchSummary({ silent: true, force: true })}
+          />
         </div>
       )}
     </Layout>

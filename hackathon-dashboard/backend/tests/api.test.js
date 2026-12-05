@@ -2041,3 +2041,52 @@ test('Cross-origin Render HTTPS sets SameSite=None Secure cookies and supports B
   });
   assert.equal(expiredRes.status, 401);
 });
+
+test('Admin and Super Admin can delete colleges from the rank table without modifying external DBs', async () => {
+  const { cookie: tpoCookie } = await loginAs('tpo@nitk.edu');
+  const { cookie: adminCookie } = await loginAs('coordinator@test.local');
+  const { cookie: superCookie } = await loginAs('superadmin@test.local');
+
+  try {
+    // TPO cannot delete any college
+    const tpoDelete = await apiFetch('/api/admin/colleges/COL-002', {
+      method: 'DELETE',
+      cookie: tpoCookie
+    });
+    assert.equal(tpoDelete.status, 403);
+
+    const beforeSummary = await apiFetch('/api/admin/summary', { cookie: adminCookie });
+    const beforeCount = beforeSummary.data.data.overview.totalParticipatingColleges;
+
+    // Admin deletes COL-002
+    const adminDelete = await apiFetch('/api/admin/colleges/COL-002', {
+      method: 'DELETE',
+      cookie: adminCookie
+    });
+    assert.equal(adminDelete.status, 200);
+    assert.equal(adminDelete.data.data.deletedCollegeId, 'COL-002');
+
+    const afterAdminSummary = await apiFetch('/api/admin/summary', { cookie: adminCookie });
+    assert.equal(afterAdminSummary.data.data.overview.totalParticipatingColleges, beforeCount - 1);
+
+    const lbSearch = await apiFetch('/api/leaderboard?search=VITV', { cookie: adminCookie });
+    assert.equal(lbSearch.status, 200);
+    assert.equal(lbSearch.data.data.items.length, 0);
+
+    // Super Admin deletes COL-014
+    const superDelete = await apiFetch('/api/admin/colleges/COL-014', {
+      method: 'DELETE',
+      cookie: superCookie
+    });
+    assert.equal(superDelete.status, 200);
+    assert.equal(superDelete.data.data.deletedCollegeId, 'COL-014');
+
+    const afterSuperSummary = await apiFetch('/api/admin/summary', { cookie: superCookie });
+    assert.equal(afterSuperSummary.data.data.overview.totalParticipatingColleges, beforeCount - 2);
+  } finally {
+    if (Array.isArray(mockStore.dashboard.deleted_colleges)) {
+      mockStore.dashboard.deleted_colleges.length = 0;
+    }
+    await dataStore.refresh();
+  }
+});

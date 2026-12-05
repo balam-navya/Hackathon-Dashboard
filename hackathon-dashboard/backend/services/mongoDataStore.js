@@ -32,6 +32,54 @@ function designationForRole(role) {
   }
 }
 
+function buildDeletedCollegeMatcher(rawDeletedColleges = []) {
+  const ids = new Set();
+  const keys = new Set();
+  for (const doc of rawDeletedColleges) {
+    if (!doc) continue;
+    const refs = [
+      doc.collegeId,
+      doc.id,
+      doc.code,
+      doc.name,
+      ...(Array.isArray(doc.aliasIds) ? doc.aliasIds : [])
+    ];
+    for (const ref of refs) {
+      const clean = String(ref || '').trim().toLowerCase();
+      if (clean) ids.add(clean);
+    }
+    if (doc.name) {
+      const nk = normalizeCollegeNameKey(doc.name);
+      if (nk) keys.add(nk);
+    }
+  }
+  return { ids, keys };
+}
+
+function isCollegeDeleted(collegeOrRef, deletedMatcher) {
+  if (!deletedMatcher || (deletedMatcher.ids.size === 0 && deletedMatcher.keys.size === 0)) {
+    return false;
+  }
+  if (!collegeOrRef) return false;
+  const refs = [
+    collegeOrRef.id,
+    collegeOrRef.collegeId,
+    collegeOrRef.code,
+    collegeOrRef.name,
+    collegeOrRef.shortName,
+    ...(Array.isArray(collegeOrRef.aliasIds) ? collegeOrRef.aliasIds : [])
+  ];
+  for (const ref of refs) {
+    const clean = String(ref || '').trim().toLowerCase();
+    if (clean && deletedMatcher.ids.has(clean)) return true;
+  }
+  const nk = normalizeCollegeNameKey(collegeOrRef.name || collegeOrRef.collegeName || '');
+  if (nk && deletedMatcher.keys.has(nk)) return true;
+  const sk = normalizeCollegeNameKey(collegeOrRef.shortName || '');
+  if (sk && deletedMatcher.keys.has(sk)) return true;
+  return false;
+}
+
 function mergeCollegesAcrossClusters(rawCollegeEntries) {
   const merged = [];
   const byKey = new Map();
@@ -421,14 +469,17 @@ async function loadSnapshot(forceRefresh = false) {
       ...EXTERNAL_CLUSTER_KEYS.map((key) => db.getDb(key))
     ]);
 
-    const [dashUsersRes, customColsRes] = await Promise.all([
+    const [dashUsersRes, customColsRes, deletedColsRes] = await Promise.all([
       safeFindAll(dashboardDb, 'users'),
-      safeFindAll(dashboardDb, 'custom_colleges')
+      safeFindAll(dashboardDb, 'custom_colleges'),
+      safeFindAll(dashboardDb, 'deleted_colleges')
     ]);
     const rawDashboardUsers = dashUsersRes.docs;
     const rawCustomColleges = customColsRes.docs;
+    const rawDeletedColleges = deletedColsRes.docs;
+    const deletedMatcher = buildDeletedCollegeMatcher(rawDeletedColleges);
 
-    let hasReadError = !dashUsersRes.ok || !customColsRes.ok;
+    let hasReadError = !dashUsersRes.ok || !customColsRes.ok || !deletedColsRes.ok;
     const perClusterResults = await Promise.all(
       externalDbs.map(async (extDb, idx) => {
         const clusterKey = EXTERNAL_CLUSTER_KEYS[idx];
@@ -510,12 +561,24 @@ async function loadSnapshot(forceRefresh = false) {
     const rawExternalUserEntries = perClusterResults.flatMap((r) => r.users);
     const rawRegEntries = perClusterResults.flatMap((r) => r.registrations);
 
-    const colleges = ensureFallbackColleges(
+    const allColleges = ensureFallbackColleges(
       mergeCollegesAcrossClusters(rawCollegeEntries),
       rawRegEntries,
       rawExternalUserEntries,
       rawDashboardUsers.map((doc) => ({ doc }))
     );
+
+    const colleges = [];
+    for (const col of allColleges) {
+      if (isCollegeDeleted(col, deletedMatcher)) {
+        if (col.id) deletedMatcher.ids.add(String(col.id).toLowerCase());
+        if (Array.isArray(col.aliasIds)) {
+          col.aliasIds.forEach((aid) => deletedMatcher.ids.add(String(aid).toLowerCase()));
+        }
+        continue;
+      }
+      colleges.push(col);
+    }
 
     const dashboardUsers = rawDashboardUsers
       .map((doc) => normalizeUserDoc(doc, colleges))
@@ -607,18 +670,27 @@ async function loadSnapshot(forceRefresh = false) {
       });
     }
 
-    const { registrations, rawDocsAligned } = mergeRegistrationsAcrossClusters(
-      rawRegEntries,
-      colleges
-    );
+    const { registrations: mergedRegs, rawDocsAligned: mergedRawDocs } =
+      mergeRegistrationsAcrossClusters(rawRegEntries, allColleges);
+
+    const registrations = [];
+    const rawDocsAligned = [];
+    for (let i = 0; i < mergedRegs.length; i += 1) {
+      const reg = mergedRegs[i];
+      if (reg.collegeId && isCollegeDeleted({ id: reg.collegeId }, deletedMatcher)) {
+        continue;
+      }
+      registrations.push(reg);
+      rawDocsAligned.push(mergedRawDocs[i]);
+    }
 
     const students = buildStudentsList(
       rawDocsAligned,
       registrations,
       rawExternalUserEntries,
       rawStudentEntries,
-      colleges
-    );
+      allColleges
+    ).filter((s) => !s.collegeId || !isCollegeDeleted({ id: s.collegeId }, deletedMatcher));
 
     const snapshot = {
       colleges,

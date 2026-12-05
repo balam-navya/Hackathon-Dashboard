@@ -206,6 +206,10 @@ export const api = {
     apiRequest(`/colleges/${encodeURIComponent(id)}${buildQueryString({ refresh: refresh ? '1' : '' })}`),
   getAdminSummary: ({ refresh = false } = {}) =>
     apiRequest(`/admin/summary${buildQueryString({ refresh: refresh ? '1' : '' })}`),
+  deleteAdminCollege: (id) =>
+    apiRequest(`/admin/colleges/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
   getAdminMails: (params = {}) =>
     apiRequest(`/admin/mails${buildQueryString(params)}`),
   addSingleMail: (payload) =>

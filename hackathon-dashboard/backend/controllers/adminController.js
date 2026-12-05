@@ -153,9 +153,27 @@ async function setMailAccess(req, res, next) {
   }
 }
 
+async function deleteAdminCollege(req, res, next) {
+  try {
+    const collegeId = decodeURIComponent(req.params.id || '');
+    const data = await adminService.deleteCollege({
+      collegeId,
+      actingUser: req.user
+    });
+    return sendSuccess(
+      res,
+      data,
+      `Deleted college "${data.deletedCollegeName}" from the portal rank table.`
+    );
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   getAdminSummary,
   getAdminColleges,
+  deleteAdminCollege,
   getAdminUsers,
   registerPortalUser,
   listMails,

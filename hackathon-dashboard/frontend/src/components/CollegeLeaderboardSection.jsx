@@ -47,11 +47,13 @@ function getRateStatusTier(ratePct) {
  */
 export default function CollegeLeaderboardSection({
   onDataLoaded = null,
+  onCollegeDeleted = null,
   refreshTrigger = 0
 }) {
   const { user } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const isAdminRole = user?.role === 'Admin' || user?.role === 'Super Admin';
 
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -67,6 +69,8 @@ export default function CollegeLeaderboardSection({
   const [error, setError] = useState('');
   const [exportingFormat, setExportingFormat] = useState('');
   const [comparedColleges, setComparedColleges] = useState([]);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingCollege, setDeletingCollege] = useState(false);
   const prevRefreshTriggerRef = useRef(refreshTrigger);
 
   useEffect(() => {
@@ -197,6 +201,27 @@ export default function CollegeLeaderboardSection({
 
   function clearCompareColleges() {
     setComparedColleges([]);
+  }
+
+  async function handleConfirmDeleteCollege() {
+    if (!deleteTarget || deletingCollege) return;
+    setDeletingCollege(true);
+    try {
+      const targetId = deleteTarget.collegeId;
+      const targetName = deleteTarget.collegeName;
+      await api.deleteAdminCollege(targetId);
+      setComparedColleges((prev) => prev.filter((c) => c.collegeId !== targetId));
+      setDeleteTarget(null);
+      showToast(`Deleted "${targetName}" from the rank table.`);
+      await fetchLeaderboard({ silent: true, force: true });
+      if (onCollegeDeleted) {
+        onCollegeDeleted(targetId);
+      }
+    } catch (err) {
+      showToast(err.message || 'Unable to delete college.', 'error');
+    } finally {
+      setDeletingCollege(false);
+    }
   }
 
   async function handleExport(format) {
@@ -524,12 +549,13 @@ export default function CollegeLeaderboardSection({
                       {renderSortHeader('Rate (%)', 'completionRate')}
                     </th>
                     <th className="col-perf">Status</th>
+                    {isAdminRole && <th className="col-action">Action</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {data.items.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="empty-state">
+                      <td colSpan={isAdminRole ? 9 : 8} className="empty-state">
                         {searchInput.trim() || districtFilter || performanceFilter !== 'all'
                           ? 'No institutions match the active location, performance, or search filters.'
                           : 'No participating colleges or registrations found yet.'}
@@ -613,6 +639,18 @@ export default function CollegeLeaderboardSection({
                               {statusTier}
                             </span>
                           </td>
+                          {isAdminRole && (
+                            <td className="col-action" onClick={(e) => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                className="btn btn-danger-outline btn-sm"
+                                aria-label={`Delete ${item.collegeName}`}
+                                onClick={() => setDeleteTarget(item)}
+                              >
+                                Delete
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       );
                     })
@@ -628,6 +666,52 @@ export default function CollegeLeaderboardSection({
           </div>
         )}
       </section>
+
+      {deleteTarget && (
+        <div
+          className="confirm-modal-backdrop"
+          role="presentation"
+          onClick={() => !deletingCollege && setDeleteTarget(null)}
+        >
+          <div
+            className="confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="deleteCollegeDialogTitle"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="deleteCollegeDialogTitle" className="confirm-modal-title">
+              Delete College from Rank Table?
+            </h2>
+            <p className="confirm-modal-text">
+              Are you sure you want to remove{' '}
+              <strong>
+                {deleteTarget.collegeName}
+                {deleteTarget.code ? ` (${deleteTarget.code})` : ''}
+              </strong>{' '}
+              from the portal rank table and overview metrics? External hackathon databases remain read-only.
+            </p>
+            <div className="confirm-modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={deletingCollege}
+                onClick={() => setDeleteTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn confirm-signout-btn"
+                disabled={deletingCollege}
+                onClick={handleConfirmDeleteCollege}
+              >
+                {deletingCollege ? 'Deleting...' : 'Delete College'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
