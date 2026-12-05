@@ -667,7 +667,7 @@ test('Team of 4 counts as 1 Team & 4 Students; Individuals count as 1 Team & 1 S
   }
 });
 
-test('mongoDataStore expands spheronix_db team leader + team_members and individual_registrations cleanly', async () => {
+test('mongoDataStore counts registrations strictly from registrations collection (1 doc = 1 registration)', async () => {
   const mongoDataStore = require('../services/mongoDataStore');
   const fakeSpx = {
     dashboard: { users: [] },
@@ -730,15 +730,18 @@ test('mongoDataStore expands spheronix_db team leader + team_members and individ
     const admin = await mongoDataStore.findUserByEmail('spx@admin.edu');
     assert.equal(admin.role, 'Admin');
 
+    const regs = await mongoDataStore.getRegistrations();
+    assert.equal(regs.length, 1);
+
+    const students = await mongoDataStore.getStudents();
+    assert.equal(students.length, 3); // 1 leader + 2 team_members still tracked in students list
+
     const rankings = await rankingService.computeAllCollegeRankings();
     const presidency = rankings.find((r) => r.collegeName === 'Presidency University');
-    assert.ok(presidency, 'College inferred from leader & individual_registrations');
-    assert.equal(presidency.studentsRegistered, 4); // 1 leader + 2 team_members + 1 individual
+    assert.ok(presidency, 'College inferred from registrations leader');
+    assert.equal(presidency.totalRegistrations, 1); // strictly 1 doc in registrations collection
     assert.equal(presidency.teamCount, 1);
-    assert.equal(presidency.individualCount, 1);
-    assert.equal(presidency.totalTeams, 2);
-    assert.equal(presidency.confirmedCount, 1); // paid individual
-    assert.equal(presidency.pendingCount, 3); // pending team (3 members)
+    assert.equal(presidency.pendingCount, 1);
   } finally {
     db.getDb = originalGetDb;
     await mongoDataStore.refresh();
@@ -854,10 +857,9 @@ test('Pending students importer groups teams, parses DD/MM/YYYY dates, and exclu
 
     const rankings = await rankingService.computeAllCollegeRankings();
     assert.equal(rankings.length, 1);
-    assert.equal(rankings[0].studentsRegistered, 3);
+    assert.equal(rankings[0].totalRegistrations, 1);
     assert.equal(rankings[0].teamCount, 1);
-    assert.equal(rankings[0].individualCount, 1);
-    assert.equal(rankings[0].pendingCount, 3);
+    assert.equal(rankings[0].pendingCount, 1);
   } finally {
     db.getDb = originalGetDb;
     await mongoDataStore.refresh();

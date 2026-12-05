@@ -298,11 +298,7 @@ function mergeRegistrationsAcrossClusters(rawRegEntries, colleges) {
   const seenSignatures = new Set();
   const seenIds = new Set();
 
-  const expanded = rawRegEntries.flatMap(({ clusterKey, doc }) =>
-    expandRegistrationEntry(clusterKey, doc)
-  );
-
-  for (const { clusterKey, doc } of expanded) {
+  for (const { clusterKey, doc } of rawRegEntries) {
     const norm = normalizeRegistrationDoc(doc, colleges);
     if (!norm || !norm.registrationId) continue;
 
@@ -323,6 +319,21 @@ function mergeRegistrationsAcrossClusters(rawRegEntries, colleges) {
   }
 
   return { registrations, rawDocsAligned };
+}
+
+function expandRegistrationsForStudents(rawRegEntries, colleges) {
+  const expanded = rawRegEntries.flatMap(({ clusterKey, doc }) =>
+    expandRegistrationEntry(clusterKey, doc)
+  );
+  const rawDocs = [];
+  const normRegs = [];
+  for (const { doc } of expanded) {
+    const norm = normalizeRegistrationDoc(doc, colleges);
+    if (!norm || !norm.registrationId) continue;
+    rawDocs.push(doc);
+    normRegs.push(norm);
+  }
+  return { rawDocs, normRegs };
 }
 
 function buildStudentsList(
@@ -489,10 +500,6 @@ async function loadSnapshot(forceRefresh = false) {
           ...doc,
           role: doc.role || ROLES.ADMIN
         }));
-        const taggedIndRegs = indRegDocs.map((doc) => ({
-          ...doc,
-          participationMode: doc.participationMode || 'individual'
-        }));
         const taggedNodalColleges = nodalDocs.map((doc) => ({
           ...doc,
           role: doc.role || ROLES.TPO
@@ -505,7 +512,7 @@ async function loadSnapshot(forceRefresh = false) {
             clusterKey,
             doc
           })),
-          registrations: [...regDocs, ...taggedIndRegs].map((doc) => ({ clusterKey, doc }))
+          registrations: regDocs.map((doc) => ({ clusterKey, doc }))
         };
       })
     );
@@ -615,14 +622,17 @@ async function loadSnapshot(forceRefresh = false) {
       });
     }
 
-    const { registrations, rawDocsAligned } = mergeRegistrationsAcrossClusters(
+    const { registrations } = mergeRegistrationsAcrossClusters(
       rawRegEntries,
       colleges
     );
 
+    const { rawDocs: expandedStudentRawDocs, normRegs: expandedStudentRegs } =
+      expandRegistrationsForStudents(rawRegEntries, colleges);
+
     const students = buildStudentsList(
-      rawDocsAligned,
-      registrations,
+      expandedStudentRawDocs,
+      expandedStudentRegs,
       rawExternalUserEntries,
       rawStudentEntries,
       colleges
