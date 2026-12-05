@@ -1,5 +1,25 @@
 const zlib = require('zlib');
-const { isValidEmail, normalizePhone } = require('./validationUtils');
+const { isValidEmail, normalizePhone, isValidPhone } = require('./validationUtils');
+
+function normalizeBulkEmail(raw = '') {
+  return String(raw || '')
+    .trim()
+    .replace(/\s*@\s*/g, '@')
+    .replace(/\s*\.\s*/g, '.')
+    .toLowerCase();
+}
+
+function extractFirstValidPhone(raw = '') {
+  const candidates = String(raw || '')
+    .split(/[/,;|]+/)
+    .map((part) => normalizePhone(part))
+    .filter(Boolean);
+  for (const cand of candidates) {
+    if (isValidPhone(cand)) return cand;
+  }
+  const fallback = normalizePhone(raw);
+  return isValidPhone(fallback) ? fallback : '';
+}
 
 function readZipEntries(buffer) {
   let eocdOffset = -1;
@@ -189,20 +209,87 @@ function parseBulkMailBuffer(buffer, fileName = '') {
 
   for (const [col, val] of Object.entries(firstRow)) {
     const norm = normalizeHeaderKey(val);
-    if (['email', 'emailid', 'mail', 'mailid', 'officialemail', 'emailaddress'].includes(norm)) {
+    if (!norm) continue;
+
+    if (
+      [
+        'email',
+        'emailid',
+        'mail',
+        'mailid',
+        'officialemail',
+        'emailaddress',
+        'tpoemail',
+        'tpomail',
+        'tpoemailid',
+        'tpomailid'
+      ].includes(norm) ||
+      norm.includes('email') ||
+      norm.includes('mailid')
+    ) {
       colToField[col] = 'email';
       hasHeaderRow = true;
-    } else if (['fullname', 'name', 'username', 'repname'].includes(norm)) {
+    } else if (
+      [
+        'college',
+        'collegename',
+        'collegeid',
+        'collegecode',
+        'institution',
+        'institutionname',
+        'nameofthecollege',
+        'nameofcollege',
+        'nameofinstitution',
+        'nameoftheinstitution'
+      ].includes(norm)
+    ) {
+      colToField[col] = 'collegeRef';
+      hasHeaderRow = true;
+    } else if (
+      [
+        'fullname',
+        'name',
+        'username',
+        'repname',
+        'nameofthetpo',
+        'nameoftpo',
+        'tponame',
+        'coordinatorname',
+        'contactperson'
+      ].includes(norm)
+    ) {
       colToField[col] = 'fullName';
       hasHeaderRow = true;
-    } else if (['phone', 'phonenumber', 'mobile', 'mobilenumber', 'contact', 'number'].includes(norm)) {
+    } else if (
+      [
+        'phone',
+        'phonenumber',
+        'mobile',
+        'mobilenumber',
+        'contact',
+        'contactno',
+        'contactnumber',
+        'contactofthetpo',
+        'contactoftpo',
+        'tpocontact',
+        'tpophone',
+        'tpomobile',
+        'number'
+      ].includes(norm) ||
+      norm.includes('phone') ||
+      norm.includes('mobile') ||
+      norm.includes('contact')
+    ) {
       colToField[col] = 'phone';
-      hasHeaderRow = true;
-    } else if (['college', 'collegename', 'collegeid', 'collegecode', 'institution'].includes(norm)) {
-      colToField[col] = 'collegeRef';
       hasHeaderRow = true;
     } else if (['role', 'designation', 'usertype'].includes(norm)) {
       colToField[col] = 'role';
+      hasHeaderRow = true;
+    } else if (['district', 'city', 'location', 'place'].includes(norm)) {
+      colToField[col] = 'district';
+      hasHeaderRow = true;
+    } else if (['typeofcollege', 'collegetype', 'institutiontype', 'type'].includes(norm)) {
+      colToField[col] = 'collegeType';
       hasHeaderRow = true;
     }
   }
@@ -219,24 +306,29 @@ function parseBulkMailBuffer(buffer, fileName = '') {
     let phone = '';
     let collegeRef = '';
     let role = '';
+    let district = '';
+    let collegeType = '';
 
     if (hasHeaderRow && Object.values(colToField).includes('email')) {
       for (const [col, field] of Object.entries(colToField)) {
         const val = String(row[col] || '').trim();
-        if (field === 'email') email = val.toLowerCase();
+        if (field === 'email') email = normalizeBulkEmail(val);
         else if (field === 'fullName') fullName = val;
-        else if (field === 'phone') phone = normalizePhone(val);
+        else if (field === 'phone') phone = extractFirstValidPhone(val);
         else if (field === 'collegeRef') collegeRef = val;
         else if (field === 'role') role = val;
+        else if (field === 'district') district = val;
+        else if (field === 'collegeType') collegeType = val;
       }
     } else {
       for (const [, val] of entries) {
         const trimmed = String(val || '').trim();
-        if (!email && isValidEmail(trimmed)) {
-          email = trimmed.toLowerCase();
-        } else if (!phone && /^\+?\d[\d\s()-]{8,16}$/.test(trimmed)) {
-          phone = normalizePhone(trimmed);
-        } else if (!fullName && trimmed && !isValidEmail(trimmed)) {
+        const maybeEmail = normalizeBulkEmail(trimmed);
+        if (!email && isValidEmail(maybeEmail)) {
+          email = maybeEmail;
+        } else if (!phone && /^\+?\d[\d\s()/-]{8,24}$/.test(trimmed)) {
+          phone = extractFirstValidPhone(trimmed);
+        } else if (!fullName && trimmed && !isValidEmail(maybeEmail)) {
           fullName = trimmed;
         }
       }
@@ -251,7 +343,9 @@ function parseBulkMailBuffer(buffer, fileName = '') {
       fullName,
       phone,
       collegeRef,
-      role
+      role,
+      district,
+      collegeType
     });
   }
 

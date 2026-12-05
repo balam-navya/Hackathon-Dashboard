@@ -2090,3 +2090,47 @@ test('Admin and Super Admin can delete colleges from the rank table without modi
     await dataStore.refresh();
   }
 });
+
+test('Super Admin bulk CSV/Excel import supports TPO sheet headers, slash-separated phones, spaced emails, and unlisted colleges', async () => {
+  const { cookie: superCookie } = await loginAs('superadmin@test.local');
+
+  const csvSheet = [
+    'Sl.No,Name of the College,Type of college ,College Zone,District,Name of the TPO,Contact # of the TPO,Email ID',
+    '1,NIT Bengaluru,Autonomous College,South,Bengaluru,Dr. Ramesh,9963482382 / 8499888135,tpo.nitb.sheet@nitb.edu',
+    '2,Chalapathi Univerisity,University,South,Guntur,Jayachandra Medara,9492425010,jayachandra.sheet@cuniv.edu.in',
+    '3,Audisankara Deemed to be University,University,South,Nellore,Mrs. Archana,9014500811,placement @ audisankara .ac.in',
+    '4,Chalapathi Univerisity,University,South,Guntur,Duplicate Entry,9492425010,jayachandra.sheet@cuniv.edu.in'
+  ].join('\n');
+
+  const bulkRes = await apiFetch('/api/admin/mails/bulk', {
+    method: 'POST',
+    cookie: superCookie,
+    body: {
+      fileBase64: Buffer.from(csvSheet, 'utf8').toString('base64'),
+      fileName: 'tpo-colleges.csv',
+      defaultRole: 'TPO'
+    }
+  });
+  assert.equal(bulkRes.status, 201);
+  assert.equal(bulkRes.data.data.addedCount, 3);
+  assert.equal(bulkRes.data.data.skippedCount, 1);
+  assert.equal(bulkRes.data.data.invalidCount, 0);
+  assert.equal(bulkRes.data.data.customCollegesAddedCount, 2);
+
+  const searchFirst = await apiFetch('/api/admin/mails?search=tpo.nitb.sheet@nitb.edu', {
+    cookie: superCookie
+  });
+  assert.equal(searchFirst.status, 200);
+  assert.equal(searchFirst.data.data.items.length, 1);
+  assert.equal(searchFirst.data.data.items[0].fullName, 'Dr. Ramesh');
+  assert.equal(searchFirst.data.data.items[0].phone, '9963482382');
+  assert.equal(searchFirst.data.data.items[0].collegeId, 'COL-001');
+  assert.equal(searchFirst.data.data.items[0].role, 'TPO');
+
+  const searchCleaned = await apiFetch('/api/admin/mails?search=placement@audisankara.ac.in', {
+    cookie: superCookie
+  });
+  assert.equal(searchCleaned.status, 200);
+  assert.equal(searchCleaned.data.data.items.length, 1);
+  assert.equal(searchCleaned.data.data.items[0].role, 'TPO');
+});

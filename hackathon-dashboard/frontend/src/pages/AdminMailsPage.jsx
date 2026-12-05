@@ -690,10 +690,11 @@ export default function AdminMailsPage() {
               Add Bulk Mails via Excel
             </h2>
             <p className="confirm-modal-text">
-              Upload an Excel (<code>.xlsx</code>) or <code>.csv</code> file containing{' '}
-              <code>email</code>, <code>role</code>, <code>college</code> (and optional{' '}
-              <code>fullName</code>, <code>phone</code>) columns. College-scoped roles require a
-              valid college.
+              Upload an Excel (<code>.xlsx</code>) or <code>.csv</code> file with email, college
+              (e.g. <code>Email ID</code>, <code>Name of the College</code>,{' '}
+              <code>Name of the TPO</code>, <code>Contact # of the TPO</code>, or{' '}
+              <code>email</code>, <code>role</code>, <code>college</code>). Unlisted institutions
+              are added automatically.
             </p>
             <form onSubmit={handleAddBulkMails} className="mgmt-modal-form">
               <label className="mgmt-field-label">
@@ -735,9 +736,39 @@ export default function AdminMailsPage() {
 
               {bulkSummary && (
                 <div className="alert alert-info" style={{ textAlign: 'left', margin: 0 }}>
-                  Added: <strong>{bulkSummary.addedCount}</strong> · Skipped duplicates:{' '}
-                  <strong>{bulkSummary.skippedCount}</strong> · Invalid:{' '}
-                  <strong>{bulkSummary.invalidCount}</strong>
+                  <div>
+                    Added: <strong>{bulkSummary.addedCount}</strong> · Skipped duplicates:{' '}
+                    <strong>{bulkSummary.skippedCount}</strong> · Invalid:{' '}
+                    <strong>{bulkSummary.invalidCount}</strong>
+                    {bulkSummary.customCollegesAddedCount > 0 && (
+                      <>
+                        {' '}
+                        · New institutions: <strong>{bulkSummary.customCollegesAddedCount}</strong>
+                      </>
+                    )}
+                  </div>
+                  {(bulkSummary.invalid?.length > 0 || bulkSummary.skipped?.length > 0) && (
+                    <div
+                      style={{
+                        marginTop: 8,
+                        maxHeight: 130,
+                        overflowY: 'auto',
+                        fontSize: 12,
+                        lineHeight: 1.45
+                      }}
+                    >
+                      {bulkSummary.invalid?.slice(0, 15).map((item, idx) => (
+                        <div key={`inv-${idx}`}>
+                          Row {item.row} ({item.email || 'blank'}): {item.reason}
+                        </div>
+                      ))}
+                      {bulkSummary.skipped?.slice(0, 10).map((item, idx) => (
+                        <div key={`skip-${idx}`}>
+                          Row {item.row} ({item.email}): {item.reason}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 

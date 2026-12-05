@@ -4,7 +4,7 @@ const { ROLES, ADMIN_ROLES, REPRESENTATIVE_ROLES } = require('../config/constant
 const db = require('../config/db');
 const dataStore = require('./dataStore');
 const emailService = require('./emailService');
-const { normalizeRole, normalizeCollegeNameKey } = require('../config/mongoSchemaMap');
+const { normalizeRole, normalizeCollegeNameKey, normalizeCollegeDoc } = require('../config/mongoSchemaMap');
 const { AppError } = require('../utils/responseUtils');
 const {
   isValidEmail,
@@ -361,11 +361,15 @@ async function addBulkMails({
   const seenInSheet = new Set();
 
   const fallbackRole = resolveRoleValue(defaultRole, ROLES.TPO);
-  const defaultCollege = defaultCollegeId ? resolveCollegeFromList(defaultCollegeId, colleges) : null;
+  const workingColleges = [...colleges];
+  const defaultCollege = defaultCollegeId
+    ? resolveCollegeFromList(defaultCollegeId, workingColleges)
+    : null;
   const added = [];
   const skipped = [];
   const invalid = [];
   const docsToInsert = [];
+  const customCollegesToSave = [];
   const now = new Date();
 
   for (let idx = 0; idx < parsedRows.length; idx += 1) {
@@ -410,8 +414,35 @@ async function addBulkMails({
     }
 
     const isAdminRole = ADMIN_ROLES.includes(resolvedRole);
-    const matchedCollege =
-      (row.collegeRef ? resolveCollegeFromList(row.collegeRef, colleges) : null) || defaultCollege;
+    const rawCollegeRef = String(row.collegeRef || '').replace(/\s+/g, ' ').trim();
+    let matchedCollege = rawCollegeRef ? resolveCollegeFromList(rawCollegeRef, workingColleges) : null;
+
+    if (
+      !isAdminRole &&
+      !matchedCollege &&
+      rawCollegeRef.length >= 3 &&
+      !['n/a', 'na', 'none', '-'].includes(rawCollegeRef.toLowerCase())
+    ) {
+      const codeBase = rawCollegeRef.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase();
+      matchedCollege = normalizeCollegeDoc({
+        id: rawCollegeRef,
+        name: rawCollegeRef,
+        shortName: rawCollegeRef,
+        code: codeBase || 'INST',
+        district: String(row.district || '').trim(),
+        city: String(row.district || '').trim() || '—',
+        type: String(row.collegeType || '').trim() || 'Participating Institution'
+      });
+      if (matchedCollege && matchedCollege.id) {
+        workingColleges.push(matchedCollege);
+        customCollegesToSave.push(matchedCollege);
+      }
+    }
+
+    if (!matchedCollege) {
+      matchedCollege = defaultCollege;
+    }
+
     if (!isAdminRole && !matchedCollege) {
       invalid.push({
         row: idx + 1,
@@ -429,6 +460,7 @@ async function addBulkMails({
       phone: cleanPhone,
       role: resolvedRole,
       collegeId: isAdminRole ? null : matchedCollege.id,
+      customCollegeName: isAdminRole ? '' : matchedCollege.name || '',
       designation: resolvedRole,
       isActive: true,
       invitationSent: false,
@@ -446,11 +478,44 @@ async function addBulkMails({
     added.push(email);
   }
 
-  for (const doc of docsToInsert) {
-    await usersCol.updateOne({ email: doc.email }, { $setOnInsert: doc }, { upsert: true });
+  if (customCollegesToSave.length > 0) {
+    const customCols = await getDashboardCollection('custom_colleges');
+    const BATCH_SIZE = 10;
+    for (let i = 0; i < customCollegesToSave.length; i += BATCH_SIZE) {
+      const batch = customCollegesToSave.slice(i, i + BATCH_SIZE);
+      await Promise.all(
+        batch.map((colDoc) =>
+          customCols.updateOne(
+            { id: colDoc.id },
+            {
+              $set: {
+                ...colDoc,
+                isCustom: true,
+                createdByEmail: actingUser?.email || '',
+                updatedAt: now
+              },
+              $setOnInsert: {
+                createdAt: now
+              }
+            },
+            { upsert: true }
+          )
+        )
+      );
+    }
   }
 
-  if (docsToInsert.length > 0 && typeof dataStore.refresh === 'function') {
+  const BATCH_SIZE = 15;
+  for (let i = 0; i < docsToInsert.length; i += BATCH_SIZE) {
+    const batch = docsToInsert.slice(i, i + BATCH_SIZE);
+    await Promise.all(
+      batch.map((doc) =>
+        usersCol.updateOne({ email: doc.email }, { $setOnInsert: doc }, { upsert: true })
+      )
+    );
+  }
+
+  if ((docsToInsert.length > 0 || customCollegesToSave.length > 0) && typeof dataStore.refresh === 'function') {
     await dataStore.refresh();
   }
 
@@ -459,6 +524,7 @@ async function addBulkMails({
     addedCount: added.length,
     skippedCount: skipped.length,
     invalidCount: invalid.length,
+    customCollegesAddedCount: customCollegesToSave.length,
     addedEmails: added,
     skipped,
     invalid

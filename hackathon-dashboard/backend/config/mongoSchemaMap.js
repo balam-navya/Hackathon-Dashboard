@@ -131,6 +131,9 @@ function normalizeRole(rawRole, hintField = '') {
 function normalizeCollegeNameKey(val) {
   return String(val || '')
     .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/\baand\b/g, 'and')
+    .replace(/\bengg\b/g, 'engineering')
     .replace(/[.,\-/_()]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
