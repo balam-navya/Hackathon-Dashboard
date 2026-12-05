@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { api } from '../services/api';
+import { api, clearStoredAuthToken, setStoredAuthToken } from '../services/api';
 
 const AuthContext = createContext(null);
 const PENDING_AUTH_KEY = 'hd_pending_auth';
@@ -38,11 +38,13 @@ export function AuthProvider({ children }) {
         setUser(data.user);
         setCollege(data.college || null);
       } else {
+        clearStoredAuthToken();
         setUser(null);
         setCollege(null);
       }
       return data;
     } catch (_err) {
+      clearStoredAuthToken();
       setUser(null);
       setCollege(null);
       return null;
@@ -57,6 +59,9 @@ export function AuthProvider({ children }) {
 
   const completeLogin = useCallback(
     (authResult) => {
+      if (authResult?.token) {
+        setStoredAuthToken(authResult.token);
+      }
       setUser(authResult.user);
       setCollege(authResult.college || null);
       setPendingAuth(null);
@@ -71,6 +76,7 @@ export function AuthProvider({ children }) {
     } catch (_err) {
       // Proceed to clear local session state
     } finally {
+      clearStoredAuthToken();
       setUser(null);
       setCollege(null);
     }

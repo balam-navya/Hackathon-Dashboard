@@ -1,6 +1,7 @@
 const config = require('../config/env');
 const authService = require('../services/authService');
 const { sendSuccess } = require('../utils/responseUtils');
+const { extractSessionToken, getSessionCookieOptions } = require('../utils/sessionUtils');
 
 async function sendOtp(req, res, next) {
   try {
@@ -33,14 +34,15 @@ async function loginConfirm2fa(req, res, next) {
   try {
     const { email, code } = req.body || {};
     const result = await authService.confirmLogin2fa(email, code);
-    setSessionCookie(res, result.signedToken);
+    setSessionCookie(req, res, result.signedToken);
 
     return sendSuccess(
       res,
       {
         user: result.user,
         college: result.college,
-        expiresAt: result.expiresAt
+        expiresAt: result.expiresAt,
+        token: result.signedToken
       },
       'Updated 2FA confirmed. Authentication successful.'
     );
@@ -49,28 +51,34 @@ async function loginConfirm2fa(req, res, next) {
   }
 }
 
-function setSessionCookie(res, signedToken) {
-  res.cookie(config.sessionCookieName, signedToken, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: config.nodeEnv === 'production',
-    maxAge: config.sessionExpiryMs,
-    path: '/'
-  });
+function setSessionCookie(req, res, signedToken) {
+  res.cookie(
+    config.sessionCookieName,
+    signedToken,
+    getSessionCookieOptions(req, { includeMaxAge: true })
+  );
+}
+
+function clearSessionCookie(req, res) {
+  res.clearCookie(
+    config.sessionCookieName,
+    getSessionCookieOptions(req, { includeMaxAge: false })
+  );
 }
 
 async function verifyOtp(req, res, next) {
   try {
     const { email, otp } = req.body;
     const result = await authService.verifyOtp(email, otp);
-    setSessionCookie(res, result.signedToken);
+    setSessionCookie(req, res, result.signedToken);
 
     return sendSuccess(
       res,
       {
         user: result.user,
         college: result.college,
-        expiresAt: result.expiresAt
+        expiresAt: result.expiresAt,
+        token: result.signedToken
       },
       'Authentication successful.'
     );
@@ -79,17 +87,18 @@ async function verifyOtp(req, res, next) {
   }
 }
 
-async function demoLogin(_req, res, next) {
+async function demoLogin(req, res, next) {
   try {
     const result = await authService.demoLogin();
-    setSessionCookie(res, result.signedToken);
+    setSessionCookie(req, res, result.signedToken);
 
     return sendSuccess(
       res,
       {
         user: result.user,
         college: result.college,
-        expiresAt: result.expiresAt
+        expiresAt: result.expiresAt,
+        token: result.signedToken
       },
       'Demo session started.'
     );
@@ -100,14 +109,9 @@ async function demoLogin(_req, res, next) {
 
 async function logout(req, res, next) {
   try {
-    const token = req.cookies?.[config.sessionCookieName];
+    const token = extractSessionToken(req, config.sessionCookieName);
     await authService.logout(token);
-    res.clearCookie(config.sessionCookieName, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: config.nodeEnv === 'production',
-      path: '/'
-    });
+    clearSessionCookie(req, res);
     return sendSuccess(res, { loggedOut: true }, 'Logged out successfully.');
   } catch (err) {
     return next(err);
@@ -116,7 +120,7 @@ async function logout(req, res, next) {
 
 async function getSession(req, res, next) {
   try {
-    const token = req.cookies?.[config.sessionCookieName];
+    const token = extractSessionToken(req, config.sessionCookieName);
     if (!token) {
       return sendSuccess(
         res,
@@ -127,12 +131,7 @@ async function getSession(req, res, next) {
 
     const session = await authService.getAuthenticatedSession(token);
     if (!session) {
-      res.clearCookie(config.sessionCookieName, {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: config.nodeEnv === 'production',
-        path: '/'
-      });
+      clearSessionCookie(req, res);
       return sendSuccess(
         res,
         { authenticated: false, user: null, college: null, session: null },
@@ -231,14 +230,15 @@ async function registerVerify2fa(req, res, next) {
   try {
     const { email, code } = req.body || {};
     const result = await authService.verifyRegistration2fa({ email, code });
-    setSessionCookie(res, result.signedToken);
+    setSessionCookie(req, res, result.signedToken);
 
     return sendSuccess(
       res,
       {
         user: result.user,
         college: result.college,
-        expiresAt: result.expiresAt
+        expiresAt: result.expiresAt,
+        token: result.signedToken
       },
       'Registration and 2FA setup complete.'
     );

@@ -8,29 +8,41 @@ const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware'
 
 function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
   app.set('etag', false);
 
-  const allowedOrigins = [
-    config.frontendUrl,
-    `http://localhost:${config.frontendPort}`,
-    `http://127.0.0.1:${config.frontendPort}`
-  ];
+  const normalizeOrigin = (val) => String(val || '').trim().replace(/\/+$/, '');
+  const allowedOrigins = Array.from(
+    new Set(
+      [
+        ...String(config.frontendUrl || '').split(','),
+        ...String(process.env.FRONTEND_URLS || '').split(','),
+        `http://localhost:${config.frontendPort}`,
+        `http://127.0.0.1:${config.frontendPort}`
+      ]
+        .map(normalizeOrigin)
+        .filter(Boolean)
+    )
+  );
 
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || allowedOrigins.includes(origin)) {
+        const cleanOrigin = normalizeOrigin(origin);
+        if (!cleanOrigin || allowedOrigins.includes(cleanOrigin)) {
           return callback(null, true);
         }
         if (
           config.nodeEnv !== 'production' &&
-          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+          /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(cleanOrigin)
         ) {
           return callback(null, true);
         }
         return callback(new Error(`Origin ${origin} is not allowed by CORS policy.`));
       },
-      credentials: true
+      credentials: true,
+      allowedHeaders: ['Content-Type', 'Authorization'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
     })
   );
 

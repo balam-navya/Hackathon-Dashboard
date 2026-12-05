@@ -250,8 +250,8 @@ function extractCookie(res) {
   return raw.split(';')[0];
 }
 
-async function apiFetch(pathname, { method = 'GET', body = null, cookie = '' } = {}) {
-  const headers = { Accept: 'application/json' };
+async function apiFetch(pathname, { method = 'GET', body = null, cookie = '', headers: extraHeaders = {} } = {}) {
+  const headers = { Accept: 'application/json', ...extraHeaders };
   if (body !== null) {
     headers['Content-Type'] = 'application/json';
   }
@@ -1985,4 +1985,55 @@ test('Role-locked invitations restrict TPO to assigned college and Admin/Super A
     config.adminEmails = prevAdmin;
     await dataStore.refresh();
   }
+});
+
+test('Cross-origin Render HTTPS sets SameSite=None Secure cookies and supports Bearer token fallback', async () => {
+  await apiFetch('/api/auth/send-otp', {
+    method: 'POST',
+    body: { email: 'coordinator@test.local' }
+  });
+  const otp = capturedSmtpOtps.get('coordinator@test.local');
+
+  const verifyRes = await apiFetch('/api/auth/verify-otp', {
+    method: 'POST',
+    headers: {
+      'X-Forwarded-Proto': 'https'
+    },
+    body: { email: 'coordinator@test.local', otp }
+  });
+  assert.equal(verifyRes.status, 200);
+
+  const setCookieHeader = verifyRes.headers.get('set-cookie') || '';
+  assert.match(setCookieHeader, /SameSite=None/i);
+  assert.match(setCookieHeader, /;\s*Secure/i);
+
+  const bearerToken = verifyRes.data.data.token;
+  assert.ok(bearerToken && bearerToken.includes('.'));
+
+  // Without cookie (simulating strict third-party cookie blocking), Bearer token authorizes dashboard endpoints
+  const lbRes = await apiFetch('/api/leaderboard?sortBy=rank&sortOrder=asc&page=1&limit=10', {
+    headers: { Authorization: `Bearer ${bearerToken}` }
+  });
+  assert.equal(lbRes.status, 200);
+
+  const adminSumRes = await apiFetch('/api/admin/summary', {
+    headers: { Authorization: `Bearer ${bearerToken}` }
+  });
+  assert.equal(adminSumRes.status, 200);
+
+  const sessionRes = await apiFetch('/api/auth/session', {
+    headers: { Authorization: `Bearer ${bearerToken}` }
+  });
+  assert.equal(sessionRes.status, 200);
+  assert.equal(sessionRes.data.data.authenticated, true);
+
+  await apiFetch('/api/auth/logout', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${bearerToken}` }
+  });
+
+  const expiredRes = await apiFetch('/api/admin/summary', {
+    headers: { Authorization: `Bearer ${bearerToken}` }
+  });
+  assert.equal(expiredRes.status, 401);
 });

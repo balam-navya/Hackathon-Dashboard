@@ -1,4 +1,32 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
+const AUTH_TOKEN_KEY = 'hd_auth_token';
+
+export function getStoredAuthToken() {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY) || sessionStorage.getItem(AUTH_TOKEN_KEY) || '';
+  } catch (_err) {
+    return '';
+  }
+}
+
+export function setStoredAuthToken(token) {
+  const clean = String(token || '').trim();
+  try {
+    if (clean) {
+      localStorage.setItem(AUTH_TOKEN_KEY, clean);
+      sessionStorage.setItem(AUTH_TOKEN_KEY, clean);
+    } else {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      sessionStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch (_err) {
+    // Ignore storage restriction errors
+  }
+}
+
+export function clearStoredAuthToken() {
+  setStoredAuthToken('');
+}
 
 export class ApiError extends Error {
   constructor(message, status, code, details = null) {
@@ -23,13 +51,15 @@ function buildQueryString(params = {}) {
 
 async function apiRequest(endpoint, options = {}) {
   const { method = 'GET', body = null } = options;
+  const authToken = getStoredAuthToken();
 
   const fetchOptions = {
     method,
     credentials: 'include',
     cache: 'no-store',
     headers: {
-      Accept: 'application/json'
+      Accept: 'application/json',
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
     }
   };
 
@@ -43,7 +73,7 @@ async function apiRequest(endpoint, options = {}) {
     response = await fetch(`${API_BASE_URL}${endpoint}`, fetchOptions);
   } catch (_networkErr) {
     throw new ApiError(
-      'Unable to reach the backend API server on port 5000.',
+      'Unable to reach the backend API server.',
       0,
       'NETWORK_ERROR'
     );
@@ -58,6 +88,9 @@ async function apiRequest(endpoint, options = {}) {
 
   if (!response.ok || (payload && payload.success === false)) {
     const errInfo = payload?.error || {};
+    if (response.status === 401 && (errInfo.code === 'UNAUTHORIZED' || errInfo.code === 'SESSION_EXPIRED')) {
+      clearStoredAuthToken();
+    }
     throw new ApiError(
       errInfo.message || `Request failed with status ${response.status}.`,
       response.status,
@@ -120,6 +153,7 @@ export const api = {
   getLeaderboard: (params = {}) =>
     apiRequest(`/leaderboard${buildQueryString(params)}`),
   exportLeaderboard: async (params = {}) => {
+    const authToken = getStoredAuthToken();
     let response;
     try {
       response = await fetch(
@@ -127,12 +161,13 @@ export const api = {
         {
           method: 'GET',
           credentials: 'include',
-          cache: 'no-store'
+          cache: 'no-store',
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
         }
       );
     } catch (_networkErr) {
       throw new ApiError(
-        'Unable to reach the backend API server on port 5000.',
+        'Unable to reach the backend API server.',
         0,
         'NETWORK_ERROR'
       );
