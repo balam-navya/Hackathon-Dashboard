@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, formatDateTime } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Layout from '../components/Layout';
 import PaginationBar from '../components/PaginationBar';
+import SearchInputBox from '../components/SearchInputBox';
+import { useSmoothSearch } from '../hooks/useSmoothSearch';
 
 function readFileAsBase64(file) {
   return new Promise((resolve, reject) => {
@@ -18,16 +20,29 @@ export default function AdminMailsPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
 
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
 
+  const {
+    searchInput,
+    setSearchInput,
+    search,
+    clearSearch,
+    flushSearch,
+    isTyping,
+    nextAbortSignal
+  } = useSmoothSearch({
+    delayMs: 220,
+    onSearchChange: () => setPage(1)
+  });
+
   const [data, setData] = useState(null);
   const [colleges, setColleges] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
+  const hasDataRef = useRef(false);
 
   // Delete Mail selection mode
   const [deleteMode, setDeleteMode] = useState(false);
@@ -56,16 +71,6 @@ export default function AdminMailsPage() {
   const [togglingEmail, setTogglingEmail] = useState('');
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      setSearch((prev) => {
-        if (prev !== searchInput) setPage(1);
-        return searchInput;
-      });
-    }, 180);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
-  useEffect(() => {
     api
       .getRegistrationColleges()
       .then((res) => setColleges(res?.items || []))
@@ -74,30 +79,42 @@ export default function AdminMailsPage() {
 
   const fetchMails = useCallback(
     async ({ silent = false } = {}) => {
+      const signal = silent ? undefined : nextAbortSignal();
       if (!silent) {
-        setLoading(true);
+        if (!hasDataRef.current) {
+          setLoading(true);
+        } else {
+          setSearching(true);
+        }
         setError('');
       }
       try {
-        const res = await api.getAdminMails({
-          search,
-          role: roleFilter !== 'all' ? roleFilter : '',
-          status: statusFilter !== 'all' ? statusFilter : '',
-          page,
-          limit: 15
-        });
+        const res = await api.getAdminMails(
+          {
+            search,
+            role: roleFilter !== 'all' ? roleFilter : '',
+            status: statusFilter !== 'all' ? statusFilter : '',
+            page,
+            limit: 15
+          },
+          signal ? { signal } : {}
+        );
+        if (signal?.aborted) return;
+        hasDataRef.current = true;
         setData(res);
       } catch (err) {
+        if (err?.name === 'AbortError' || signal?.aborted) return;
         if (!silent) {
           setError(err.message || 'Unable to load mail list.');
         }
       } finally {
-        if (!silent) {
+        if (!silent && !signal?.aborted) {
           setLoading(false);
+          setSearching(false);
         }
       }
     },
-    [search, roleFilter, statusFilter, page]
+    [search, roleFilter, statusFilter, page, nextAbortSignal]
   );
 
   useEffect(() => {
@@ -351,29 +368,16 @@ export default function AdminMailsPage() {
         </div>
 
         <div className="mgmt-filter-row">
-          <div className="pro-search-box" style={{ flex: '1 1 280px' }}>
-            <svg className="pro-search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.7" />
-              <path d="M13.5 13.5L17 17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-            </svg>
-            <input
-              type="text"
-              className="pro-input"
-              placeholder="Search mail, name, phone, college, or role..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
-            {searchInput && (
-              <button
-                type="button"
-                className="pro-clear-btn"
-                onClick={() => setSearchInput('')}
-                aria-label="Clear search"
-              >
-                &times;
-              </button>
-            )}
-          </div>
+          <SearchInputBox
+            value={searchInput}
+            onChange={setSearchInput}
+            onClear={clearSearch}
+            onSubmit={flushSearch}
+            searching={searching || isTyping}
+            placeholder="Search mail, name, phone, college, or role..."
+            ariaLabel="Search mail accounts"
+            style={{ flex: '1 1 280px' }}
+          />
 
           <select
             className="mgmt-select"
@@ -438,6 +442,7 @@ export default function AdminMailsPage() {
                         />
                       </th>
                     )}
+                    <th style={{ width: 64, textAlign: 'center' }}>Sl.No</th>
                     <th>Mail &amp; Member</th>
                     <th>Institution / Role</th>
                     <th>Invitation Status</th>
@@ -448,14 +453,18 @@ export default function AdminMailsPage() {
                 <tbody>
                   {items.length === 0 ? (
                     <tr>
-                      <td colSpan={deleteMode ? 6 : 5} className="empty-state">
+                      <td colSpan={deleteMode ? 7 : 6} className="empty-state">
                         No mail accounts match the current search or filter.
                       </td>
                     </tr>
                   ) : (
-                    items.map((item) => {
+                    items.map((item, idx) => {
                       const isSelf = item.email === user?.email;
                       const isSelected = selectedEmails.includes(item.email);
+                      const serialNo =
+                        ((data?.pagination?.page || page) - 1) * (data?.pagination?.limit || 15) +
+                        idx +
+                        1;
                       return (
                         <tr key={item.email} className={isSelected ? 'compared-row' : ''}>
                           {deleteMode && (
@@ -470,6 +479,9 @@ export default function AdminMailsPage() {
                               />
                             </td>
                           )}
+                          <td style={{ textAlign: 'center', fontWeight: 600 }}>
+                            {serialNo}
+                          </td>
                           <td>
                             <div>
                               <strong>{item.email}</strong>

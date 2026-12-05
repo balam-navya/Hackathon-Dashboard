@@ -2133,4 +2133,62 @@ test('Super Admin bulk CSV/Excel import supports TPO sheet headers, slash-separa
   assert.equal(searchCleaned.status, 200);
   assert.equal(searchCleaned.data.data.items.length, 1);
   assert.equal(searchCleaned.data.data.items[0].role, 'TPO');
+
+  // Regular Admin also has full access to this TPO bulk sheet import
+  const { cookie: adminCookie } = await loginAs('coordinator@test.local');
+  const adminSheet = [
+    'Sl.No,Name of the College,District,Name of the TPO,Contact # of the TPO,Email ID',
+    '1,Admin Sheet Institute,Kurnool,Dr. Kumar,9876512345,tpo.adminsheet@inst.edu'
+  ].join('\n');
+  const adminBulkRes = await apiFetch('/api/admin/mails/bulk', {
+    method: 'POST',
+    cookie: adminCookie,
+    body: {
+      fileBase64: Buffer.from(adminSheet, 'utf8').toString('base64'),
+      fileName: 'admin-tpo.csv',
+      defaultRole: 'TPO'
+    }
+  });
+  assert.equal(adminBulkRes.status, 201);
+  assert.equal(adminBulkRes.data.data.addedCount, 1);
+
+  // Precision tokenized search across Admin Mails ("dr kumar" matches "Dr. Kumar", multi-token cross-field matches)
+  const searchAdminMail = await apiFetch(
+    '/api/admin/mails?search=' + encodeURIComponent('dr kumar adminsheet'),
+    { cookie: adminCookie }
+  );
+  assert.equal(searchAdminMail.status, 200);
+  assert.equal(searchAdminMail.data.data.items.length, 1);
+  assert.equal(searchAdminMail.data.data.items[0].email, 'tpo.adminsheet@inst.edu');
+});
+
+test('Tokenized precision search utility and leaderboard prefix ranking', async () => {
+  const { scoreSearchMatch } = require('../utils/searchUtils');
+
+  const vitScore = scoreSearchMatch('vi', ['Vellore Institute', 'VITV', 'VITV'], ['Vellore']);
+  const cityOnlyScore = scoreSearchMatch('vi', ['ABC College', 'ABC', 'ABC'], ['Vijayawada']);
+  assert.ok(vitScore > cityOnlyScore, 'Primary prefix match should outrank secondary substring match');
+
+  assert.ok(
+    scoreSearchMatch('st ann chirala', ["St.Ann's College of Engineering", 'SACET'], ['Chirala']) > 0,
+    'Should normalize apostrophes and punctuation across multi-token queries'
+  );
+  assert.equal(
+    scoreSearchMatch('vit guntur', ['VIT-AP University', 'VITAP'], ['Guntur']) > 0,
+    true
+  );
+  assert.equal(
+    scoreSearchMatch('vit kurnool', ['VIT-AP University', 'VITAP'], ['Guntur']),
+    0,
+    'Missing token should reject record'
+  );
+
+  // Live API leaderboard cross-field token search (name + state/city)
+  const { cookie } = await loginAs('coordinator@test.local');
+  const lbRes = await apiFetch('/api/leaderboard?search=' + encodeURIComponent('vitv vellore'), {
+    cookie
+  });
+  assert.equal(lbRes.status, 200);
+  assert.ok(lbRes.data.data.items.length >= 1);
+  assert.equal(lbRes.data.data.items[0].code, 'VITV');
 });

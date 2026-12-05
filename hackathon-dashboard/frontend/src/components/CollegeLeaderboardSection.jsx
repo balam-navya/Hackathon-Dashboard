@@ -7,6 +7,7 @@ import RankBadge from './RankBadge';
 import PaginationBar from './PaginationBar';
 import CollegeToolbar, { AP_DISTRICTS_29 } from './CollegeToolbar';
 import { useAutoRefresh } from '../hooks/useAutoRefresh';
+import { useSmoothSearch } from '../hooks/useSmoothSearch';
 
 const MAX_COMPARE_COUNT = 3;
 
@@ -55,51 +56,65 @@ export default function CollegeLeaderboardSection({
   const navigate = useNavigate();
   const isAdminRole = user?.role === 'Admin' || user?.role === 'Super Admin';
 
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+
+  const {
+    searchInput,
+    setSearchInput,
+    search,
+    clearSearch,
+    flushSearch,
+    isTyping,
+    nextAbortSignal
+  } = useSmoothSearch({
+    delayMs: 220,
+    onSearchChange: () => setPage(1)
+  });
+
   const [districtFilter, setDistrictFilter] = useState('');
   const [performanceFilter, setPerformanceFilter] = useState('all');
   const [sortBy, setSortBy] = useState('rank');
   const [sortOrder, setSortOrder] = useState('asc');
-  const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(10);
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
   const [exportingFormat, setExportingFormat] = useState('');
   const [comparedColleges, setComparedColleges] = useState([]);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletingCollege, setDeletingCollege] = useState(false);
   const prevRefreshTriggerRef = useRef(refreshTrigger);
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setSearch((prev) => {
-        if (prev !== searchInput) setPage(1);
-        return searchInput;
-      });
-    }, 180);
-    return () => clearTimeout(t);
-  }, [searchInput]);
+  const hasDataRef = useRef(false);
 
   const fetchLeaderboard = useCallback(
     async ({ silent = false, force = false } = {}) => {
+      const signal = silent ? undefined : nextAbortSignal();
       if (!silent) {
-        setLoading(true);
+        if (!hasDataRef.current) {
+          setLoading(true);
+        } else {
+          setSearching(true);
+        }
         setError('');
       }
       try {
-        const result = await api.getLeaderboard({
-          search,
-          district: districtFilter,
-          performance: performanceFilter !== 'all' ? performanceFilter : '',
-          sortBy,
-          sortOrder,
-          page,
-          limit,
-          refresh: force ? '1' : ''
-        });
+        const result = await api.getLeaderboard(
+          {
+            search,
+            district: districtFilter,
+            performance: performanceFilter !== 'all' ? performanceFilter : '',
+            sortBy,
+            sortOrder,
+            page,
+            limit,
+            refresh: force ? '1' : ''
+          },
+          signal ? { signal } : {}
+        );
+        if (signal?.aborted) return;
+        hasDataRef.current = true;
         setData(result);
         // Keep compared colleges synced with latest metrics if visible on current page
         if (result?.items?.length) {
@@ -111,16 +126,18 @@ export default function CollegeLeaderboardSection({
         if (onDataLoaded) onDataLoaded(result);
         if (silent) setError('');
       } catch (err) {
+        if (err?.name === 'AbortError' || signal?.aborted) return;
         if (!silent) {
           setError(err.message || 'Unable to load leaderboard.');
         }
       } finally {
-        if (!silent) {
+        if (!silent && !signal?.aborted) {
           setLoading(false);
+          setSearching(false);
         }
       }
     },
-    [search, districtFilter, performanceFilter, sortBy, sortOrder, page, limit, onDataLoaded]
+    [search, districtFilter, performanceFilter, sortBy, sortOrder, page, limit, onDataLoaded, nextAbortSignal]
   );
 
   useEffect(() => {
@@ -162,8 +179,7 @@ export default function CollegeLeaderboardSection({
   }
 
   function handleReset() {
-    setSearchInput('');
-    setSearch('');
+    clearSearch();
     setDistrictFilter('');
     setPerformanceFilter('all');
     setSortBy('rank');
@@ -497,6 +513,8 @@ export default function CollegeLeaderboardSection({
           inputId="lbSearchInput"
           searchInput={searchInput}
           onSearchChange={setSearchInput}
+          onSearchSubmit={flushSearch}
+          searching={searching || isTyping}
           districtFilter={districtFilter}
           onDistrictChange={handleDistrictChange}
           availableDistricts={data?.availableDistricts || AP_DISTRICTS_29}
@@ -524,7 +542,7 @@ export default function CollegeLeaderboardSection({
         )}
 
         {data && (
-          <div style={{ opacity: loading ? 0.65 : 1, transition: 'opacity 140ms ease' }}>
+          <div>
             <div className="table-wrapper">
               <table className="data-table rank-table-aligned">
                 <thead>

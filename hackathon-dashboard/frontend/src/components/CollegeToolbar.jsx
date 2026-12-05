@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import SearchInputBox from './SearchInputBox';
 
 export const AP_DISTRICTS_29 = [
   'Alluri Sitharama Raju',
@@ -95,6 +96,8 @@ export default function CollegeToolbar({
   inputId = 'collegeSearchInput',
   searchInput,
   onSearchChange,
+  onSearchSubmit,
+  searching = false,
   districtFilter = '',
   onDistrictChange = () => {},
   availableDistricts = AP_DISTRICTS_29,
@@ -171,46 +174,16 @@ export default function CollegeToolbar({
           <label htmlFor={inputId} className="field-label">
             Search Colleges
           </label>
-          <div className="pro-search-box">
-            <svg
-              className="pro-search-icon"
-              viewBox="0 0 20 20"
-              fill="none"
-              aria-hidden="true"
-            >
-              <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.7" />
-              <path
-                d="M13.5 13.5L17 17"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-              />
-            </svg>
-            <input
-              id={inputId}
-              type="text"
-              className="pro-input"
-              placeholder="Search college name, code, or location"
-              value={searchInput}
-              onChange={(e) => onSearchChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape' && searchInput) {
-                  onSearchChange('');
-                }
-              }}
-            />
-            {searchInput && (
-              <button
-                type="button"
-                className="pro-clear-btn"
-                onClick={() => onSearchChange('')}
-                aria-label="Clear search"
-                title="Clear search (Esc)"
-              >
-                &times;
-              </button>
-            )}
-          </div>
+          <SearchInputBox
+            id={inputId}
+            value={searchInput}
+            onChange={onSearchChange}
+            onClear={() => onSearchChange('')}
+            onSubmit={onSearchSubmit}
+            searching={searching}
+            placeholder="Search college name, code, or location"
+            ariaLabel="Search Colleges"
+          />
         </div>
 
         <div className="pro-control-group" ref={districtDropdownRef}>

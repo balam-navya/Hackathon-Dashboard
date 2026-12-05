@@ -13,6 +13,7 @@ const {
   paginateArray
 } = require('../utils/validationUtils');
 const { parseBulkMailBuffer } = require('../utils/xlsxUtils');
+const { scoreSearchMatch } = require('../utils/searchUtils');
 
 async function getDashboardCollection(name) {
   const dashboardDb = await db.getDb('dashboard');
@@ -158,16 +159,20 @@ async function listManagedUsers({
     .map((doc) => formatUserAccount(doc, collegesById, colleges))
     .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
 
-  const searchLower = String(search || '').trim().toLowerCase();
+  const searchRaw = String(search || '').trim();
   const roleFilter = String(role || '').trim().toLowerCase();
   const statusFilter = String(status || '').trim().toLowerCase();
+  const scoreMap = searchRaw ? new Map() : null;
 
   const filtered = formatted.filter((u) => {
-    if (searchLower) {
-      const hay = [u.email, u.fullName, u.phone, u.collegeName, u.collegeCode, u.role, u.id]
-        .join(' ')
-        .toLowerCase();
-      if (!hay.includes(searchLower)) return false;
+    if (searchRaw) {
+      const score = scoreSearchMatch(
+        searchRaw,
+        [u.fullName, u.email, u.collegeName, u.collegeCode],
+        [u.phone, u.role, u.id]
+      );
+      if (score <= 0) return false;
+      scoreMap.set(u.id || u.email, score);
     }
     if (roleFilter && roleFilter !== 'all' && u.role.toLowerCase() !== roleFilter) {
       return false;
@@ -182,6 +187,13 @@ async function listManagedUsers({
     }
     return true;
   });
+
+  if (scoreMap && filtered.length > 1) {
+    filtered.sort(
+      (a, b) =>
+        (scoreMap.get(b.id || b.email) || 0) - (scoreMap.get(a.id || a.email) || 0)
+    );
+  }
 
   const summary = {
     total: formatted.length,

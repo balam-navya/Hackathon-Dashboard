@@ -1,6 +1,7 @@
 const dataStore = require('./dataStore');
 const { AP_DISTRICTS, resolveCollegeDistrict } = require('../config/apDistricts');
 const { paginateArray } = require('../utils/validationUtils');
+const { scoreSearchMatch } = require('../utils/searchUtils');
 
 const INDIVIDUAL_TEAM_PLACEHOLDERS = new Set([
   'individual',
@@ -396,21 +397,30 @@ function filterAndSortRankings(
     );
   }
 
-  const searchTerm = String(search || '').trim().toLowerCase();
+  const searchTerm = String(search || '').trim();
+  const scoreMap = searchTerm ? new Map() : null;
   if (searchTerm) {
-    filtered = filtered.filter(
-      (item) =>
-        item.collegeName.toLowerCase().includes(searchTerm) ||
-        item.shortName.toLowerCase().includes(searchTerm) ||
-        item.code.toLowerCase().includes(searchTerm) ||
-        String(item.district || '').toLowerCase().includes(searchTerm) ||
-        item.city.toLowerCase().includes(searchTerm) ||
-        item.state.toLowerCase().includes(searchTerm)
-    );
+    filtered = filtered.filter((item) => {
+      const score = scoreSearchMatch(
+        searchTerm,
+        [item.collegeName, item.shortName, item.code],
+        [item.district, item.city, item.state]
+      );
+      if (score <= 0) return false;
+      scoreMap.set(item.collegeId || item.collegeName, score);
+      return true;
+    });
   }
 
+  const prioritizeRelevance = Boolean(scoreMap) && sortBy === 'rank' && sortOrder === 'asc';
   const order = sortOrder === 'desc' ? -1 : 1;
   return [...filtered].sort((a, b) => {
+    if (prioritizeRelevance) {
+      const scoreDiff =
+        (scoreMap.get(b.collegeId || b.collegeName) || 0) -
+        (scoreMap.get(a.collegeId || a.collegeName) || 0);
+      if (scoreDiff !== 0) return scoreDiff;
+    }
     let cmp = 0;
     switch (sortBy) {
       case 'totalRegistrations':

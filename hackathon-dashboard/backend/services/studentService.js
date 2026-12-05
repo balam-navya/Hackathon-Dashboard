@@ -2,6 +2,7 @@ const { ADMIN_ROLES } = require('../config/constants');
 const dataStore = require('./dataStore');
 const { AppError } = require('../utils/responseUtils');
 const { paginateArray } = require('../utils/validationUtils');
+const { scoreSearchMatch } = require('../utils/searchUtils');
 
 async function listStudents({ user, query = {} }) {
   const [students, colleges, registrations] = await Promise.all([
@@ -72,20 +73,19 @@ async function listStudents({ user, query = {} }) {
   };
 
   // Apply search & combined filters
-  const searchTerm = String(query.search || '').trim().toLowerCase();
+  const searchTerm = String(query.search || '').trim();
   const departmentFilter = String(query.department || '').trim();
   const eventFilter = String(query.event || '').trim();
   const statusFilter = String(query.status || '').trim();
 
   const filtered = joined.filter((item) => {
     if (searchTerm) {
-      const matchesSearch =
-        item.fullName.toLowerCase().includes(searchTerm) ||
-        item.email.toLowerCase().includes(searchTerm) ||
-        item.registrationId.toLowerCase().includes(searchTerm) ||
-        item.id.toLowerCase().includes(searchTerm) ||
-        item.teamName.toLowerCase().includes(searchTerm);
-      if (!matchesSearch) return false;
+      const score = scoreSearchMatch(
+        searchTerm,
+        [item.fullName, item.email, item.registrationId, item.teamName],
+        [item.id, item.department, item.collegeName]
+      );
+      if (score <= 0) return false;
     }
 
     if (departmentFilter && item.department !== departmentFilter) return false;

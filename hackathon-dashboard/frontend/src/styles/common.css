@@ -810,6 +810,10 @@ code {
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
+.pro-input.pro-input-with-actions {
+  padding-right: 60px;
+}
+
 .pro-input::placeholder {
   color: var(--text-muted);
 }
@@ -824,9 +828,25 @@ code {
   box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.14);
 }
 
-.pro-clear-btn {
+.pro-search-actions {
   position: absolute;
   right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pro-search-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #FDBA74;
+  border-top-color: #EA580C;
+  border-radius: 50%;
+  animation: spin 0.65s linear infinite;
+  pointer-events: none;
+}
+
+.pro-clear-btn {
   width: 22px;
   height: 22px;
   border-radius: 50%;
@@ -1725,13 +1745,21 @@ code {
 
 .mgmt-select,
 .mgmt-input {
-  height: 38px;
+  height: 40px;
   padding: 6px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background-color: var(--surface-white);
   color: var(--text-primary);
   font-size: 13px;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.mgmt-select:focus,
+.mgmt-input:focus {
+  outline: none;
+  border-color: #F97316;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.14);
 }
 
 .mgmt-subtext {

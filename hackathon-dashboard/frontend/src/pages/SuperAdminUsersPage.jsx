@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, formatDateTime } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Layout from '../components/Layout';
 import PaginationBar from '../components/PaginationBar';
+import SearchInputBox from '../components/SearchInputBox';
+import { useSmoothSearch } from '../hooks/useSmoothSearch';
 
 const ROLE_OPTIONS = [
   'Super Admin',
@@ -15,16 +17,29 @@ export default function SuperAdminUsersPage() {
   const { user: currentUser } = useAuth();
   const { showToast } = useToast();
 
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
 
+  const {
+    searchInput,
+    setSearchInput,
+    search,
+    clearSearch,
+    flushSearch,
+    isTyping,
+    nextAbortSignal
+  } = useSmoothSearch({
+    delayMs: 220,
+    onSearchChange: () => setPage(1)
+  });
+
   const [data, setData] = useState(null);
   const [colleges, setColleges] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [searching, setSearching] = useState(false);
   const [error, setError] = useState('');
+  const hasDataRef = useRef(false);
 
   const [selectedIds, setSelectedIds] = useState([]);
   const [inspectUser, setInspectUser] = useState(null);
@@ -35,16 +50,6 @@ export default function SuperAdminUsersPage() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      setSearch((prev) => {
-        if (prev !== searchInput) setPage(1);
-        return searchInput;
-      });
-    }, 180);
-    return () => clearTimeout(t);
-  }, [searchInput]);
-
-  useEffect(() => {
     api
       .getRegistrationColleges()
       .then((res) => setColleges(res?.items || []))
@@ -53,30 +58,42 @@ export default function SuperAdminUsersPage() {
 
   const fetchUsers = useCallback(
     async ({ silent = false } = {}) => {
+      const signal = silent ? undefined : nextAbortSignal();
       if (!silent) {
-        setLoading(true);
+        if (!hasDataRef.current) {
+          setLoading(true);
+        } else {
+          setSearching(true);
+        }
         setError('');
       }
       try {
-        const res = await api.getSuperAdminUsers({
-          search,
-          role: roleFilter !== 'all' ? roleFilter : '',
-          status: statusFilter !== 'all' ? statusFilter : '',
-          page,
-          limit: 20
-        });
+        const res = await api.getSuperAdminUsers(
+          {
+            search,
+            role: roleFilter !== 'all' ? roleFilter : '',
+            status: statusFilter !== 'all' ? statusFilter : '',
+            page,
+            limit: 20
+          },
+          signal ? { signal } : {}
+        );
+        if (signal?.aborted) return;
+        hasDataRef.current = true;
         setData(res);
       } catch (err) {
+        if (err?.name === 'AbortError' || signal?.aborted) return;
         if (!silent) {
           setError(err.message || 'Unable to load user accounts.');
         }
       } finally {
-        if (!silent) {
+        if (!silent && !signal?.aborted) {
           setLoading(false);
+          setSearching(false);
         }
       }
     },
-    [search, roleFilter, statusFilter, page]
+    [search, roleFilter, statusFilter, page, nextAbortSignal]
   );
 
   useEffect(() => {
@@ -218,29 +235,16 @@ export default function SuperAdminUsersPage() {
         </div>
 
         <div className="mgmt-filter-row">
-          <div className="pro-search-box" style={{ flex: '1 1 260px' }}>
-            <svg className="pro-search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.7" />
-              <path d="M13.5 13.5L17 17" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-            </svg>
-            <input
-              type="text"
-              className="pro-input"
-              placeholder="Search name, email, phone, college, user ID..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
-            {searchInput && (
-              <button
-                type="button"
-                className="pro-clear-btn"
-                onClick={() => setSearchInput('')}
-                aria-label="Clear search"
-              >
-                &times;
-              </button>
-            )}
-          </div>
+          <SearchInputBox
+            value={searchInput}
+            onChange={setSearchInput}
+            onClear={clearSearch}
+            onSubmit={flushSearch}
+            searching={searching || isTyping}
+            placeholder="Search name, email, phone, college, user ID..."
+            ariaLabel="Search user accounts"
+            style={{ flex: '1 1 260px' }}
+          />
 
           <select
             className="mgmt-select"
@@ -313,6 +317,7 @@ export default function SuperAdminUsersPage() {
                         aria-label="Select all users"
                       />
                     </th>
+                    <th style={{ width: 64, textAlign: 'center' }}>Sl.No</th>
                     <th>User Details</th>
                     <th>Phone &amp; Role</th>
                     <th>Institution</th>
@@ -324,14 +329,18 @@ export default function SuperAdminUsersPage() {
                 <tbody>
                   {items.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="empty-state">
+                      <td colSpan={8} className="empty-state">
                         No user accounts match the current filters.
                       </td>
                     </tr>
                   ) : (
-                    items.map((item) => {
+                    items.map((item, idx) => {
                       const isSelf = item.email === currentUser?.email;
                       const isSelected = selectedIds.includes(item.email);
+                      const serialNo =
+                        ((data?.pagination?.page || page) - 1) * (data?.pagination?.limit || 20) +
+                        idx +
+                        1;
                       return (
                         <tr key={item.email} className={isSelected ? 'compared-row' : ''}>
                           <td style={{ textAlign: 'center' }}>
@@ -349,6 +358,9 @@ export default function SuperAdminUsersPage() {
                               }
                               aria-label={`Select ${item.email}`}
                             />
+                          </td>
+                          <td style={{ textAlign: 'center', fontWeight: 600 }}>
+                            {serialNo}
                           </td>
                           <td>
                             <div>

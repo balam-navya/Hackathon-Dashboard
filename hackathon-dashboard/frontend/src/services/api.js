@@ -50,13 +50,14 @@ function buildQueryString(params = {}) {
 }
 
 async function apiRequest(endpoint, options = {}) {
-  const { method = 'GET', body = null } = options;
+  const { method = 'GET', body = null, signal = null } = options;
   const authToken = getStoredAuthToken();
 
   const fetchOptions = {
     method,
     credentials: 'include',
     cache: 'no-store',
+    ...(signal ? { signal } : {}),
     headers: {
       Accept: 'application/json',
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {})
@@ -71,7 +72,10 @@ async function apiRequest(endpoint, options = {}) {
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${endpoint}`, fetchOptions);
-  } catch (_networkErr) {
+  } catch (networkErr) {
+    if (networkErr?.name === 'AbortError') {
+      throw networkErr;
+    }
     throw new ApiError(
       'Unable to reach the backend API server.',
       0,
@@ -150,8 +154,8 @@ export const api = {
   getMe: () => apiRequest('/auth/me'),
   getDashboardSummary: (collegeId = '', { refresh = false } = {}) =>
     apiRequest(`/dashboard/summary${buildQueryString({ collegeId, refresh: refresh ? '1' : '' })}`),
-  getLeaderboard: (params = {}) =>
-    apiRequest(`/leaderboard${buildQueryString(params)}`),
+  getLeaderboard: (params = {}, requestOptions = {}) =>
+    apiRequest(`/leaderboard${buildQueryString(params)}`, requestOptions),
   exportLeaderboard: async (params = {}) => {
     const authToken = getStoredAuthToken();
     let response;
@@ -196,12 +200,12 @@ export const api = {
     return { blob, filename };
   },
   getTopThree: () => apiRequest('/leaderboard/top-three'),
-  getStudents: (params = {}) =>
-    apiRequest(`/students${buildQueryString(params)}`),
+  getStudents: (params = {}, requestOptions = {}) =>
+    apiRequest(`/students${buildQueryString(params)}`, requestOptions),
   getStudentById: (id) =>
     apiRequest(`/students/${encodeURIComponent(id)}`),
-  getColleges: (params = {}) =>
-    apiRequest(`/colleges${buildQueryString(params)}`),
+  getColleges: (params = {}, requestOptions = {}) =>
+    apiRequest(`/colleges${buildQueryString(params)}`, requestOptions),
   getCollegeById: (id, { refresh = false } = {}) =>
     apiRequest(`/colleges/${encodeURIComponent(id)}${buildQueryString({ refresh: refresh ? '1' : '' })}`),
   getAdminSummary: ({ refresh = false } = {}) =>
@@ -210,8 +214,8 @@ export const api = {
     apiRequest(`/admin/colleges/${encodeURIComponent(id)}`, {
       method: 'DELETE'
     }),
-  getAdminMails: (params = {}) =>
-    apiRequest(`/admin/mails${buildQueryString(params)}`),
+  getAdminMails: (params = {}, requestOptions = {}) =>
+    apiRequest(`/admin/mails${buildQueryString(params)}`, requestOptions),
   addSingleMail: (payload) =>
     apiRequest('/admin/mails', {
       method: 'POST',
@@ -237,8 +241,8 @@ export const api = {
       method: 'PATCH',
       body: { isActive }
     }),
-  getSuperAdminUsers: (params = {}) =>
-    apiRequest(`/super-admin/users${buildQueryString(params)}`),
+  getSuperAdminUsers: (params = {}, requestOptions = {}) =>
+    apiRequest(`/super-admin/users${buildQueryString(params)}`, requestOptions),
   updateSuperAdminUser: (idOrEmail, payload) =>
     apiRequest(`/super-admin/users/${encodeURIComponent(idOrEmail)}`, {
       method: 'PATCH',
