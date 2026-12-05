@@ -14,7 +14,8 @@ async function getLeaderboard(req, res, next) {
       sortOrder: req.query.sortOrder || 'asc',
       page,
       limit,
-      loggedInCollegeId: req.user.collegeId || null
+      loggedInCollegeId: req.user.collegeId || null,
+      scopeOrUser: req.user
     });
     return sendSuccess(res, data, 'Leaderboard retrieved.');
   } catch (err) {
@@ -24,7 +25,7 @@ async function getLeaderboard(req, res, next) {
 
 async function getTopThree(req, res, next) {
   try {
-    const topThree = await rankingService.getTopThree();
+    const topThree = await rankingService.getTopThree(req.user);
     return sendSuccess(res, { items: topThree }, 'Top three colleges retrieved.');
   } catch (err) {
     return next(err);
@@ -38,13 +39,16 @@ async function exportLeaderboard(req, res, next) {
       throw new AppError('Unsupported export format. Use "csv" or "xlsx".', 400, 'INVALID_FORMAT');
     }
 
-    const items = await rankingService.getExportRankings({
-      search: req.query.search || '',
-      district: req.query.district || '',
-      performance: req.query.performance || '',
-      sortBy: req.query.sortBy || 'rank',
-      sortOrder: req.query.sortOrder || 'asc'
-    });
+    const items = await rankingService.getExportRankings(
+      {
+        search: req.query.search || '',
+        district: req.query.district || '',
+        performance: req.query.performance || '',
+        sortBy: req.query.sortBy || 'rank',
+        sortOrder: req.query.sortOrder || 'asc'
+      },
+      req.user
+    );
 
     const headers = [
       'Rank',
@@ -53,10 +57,7 @@ async function exportLeaderboard(req, res, next) {
       'Location',
       'Registrations',
       'Pending',
-      'Completed',
-      'Rate (%)',
-      'Status',
-      'Status Score'
+      'Completed'
     ];
 
     const rows = items.map((item) => {
@@ -64,12 +65,6 @@ async function exportLeaderboard(req, res, next) {
       const submittedRegs = item.submittedRegistrations ?? totalRegs;
       const pendingCount = item.pendingTotal ?? Math.max(0, submittedRegs - totalRegs);
       const verifiedCount = item.completedCount ?? totalRegs;
-      const ratePct =
-        typeof item.completionRate === 'number'
-          ? item.completionRate
-          : submittedRegs > 0
-          ? Number(((verifiedCount / submittedRegs) * 100).toFixed(1))
-          : 0;
       return [
         item.rank,
         item.collegeName,
@@ -77,10 +72,7 @@ async function exportLeaderboard(req, res, next) {
         item.district || (item.city && item.city !== '—' ? `${item.city}, ${item.state}` : 'Unknown'),
         submittedRegs,
         pendingCount,
-        verifiedCount,
-        ratePct,
-        item.performanceTier || 'Zero',
-        item.performanceScore ?? 0
+        verifiedCount
       ];
     });
 

@@ -6,9 +6,9 @@ const { scoreSearchMatch } = require('../utils/searchUtils');
 
 async function listStudents({ user, query = {} }) {
   const [students, colleges, registrations] = await Promise.all([
-    dataStore.getStudents(),
-    dataStore.getColleges(),
-    dataStore.getRegistrations()
+    dataStore.getStudents(user),
+    dataStore.getColleges(user),
+    dataStore.getRegistrations(user)
   ]);
 
   const collegeMap = new Map(colleges.map((c) => [c.id, c]));
@@ -144,10 +144,10 @@ async function listStudents({ user, query = {} }) {
 
 async function getStudentById({ user, studentId }) {
   const [student, colleges, registrations, allStudents] = await Promise.all([
-    dataStore.getStudentById(studentId),
-    dataStore.getColleges(),
-    dataStore.getRegistrations(),
-    dataStore.getStudents()
+    dataStore.getStudentById(studentId, user),
+    dataStore.getColleges(user),
+    dataStore.getRegistrations(user),
+    dataStore.getStudents(user)
   ]);
 
   if (!student) {

@@ -581,49 +581,110 @@ async function loadSnapshot(forceRefresh = false) {
         : Boolean(config.mongo.cluster2CollegesOnly);
 
     const cluster2Result = perClusterResults.find((r) => r.clusterKey === 'cluster2');
-    const rawCollegeEntries =
-      curatedCollegesOnly || cluster2CollegesOnly
+    const rawStudentEntries = perClusterResults.flatMap((r) => r.students);
+    const rawExternalUserEntries = perClusterResults.flatMap((r) => r.users);
+    const rawRegEntries = perClusterResults.flatMap((r) => r.registrations);
+
+    const filterDeletedColleges = (collegeList) => {
+      const active = [];
+      for (const col of collegeList) {
+        if (isCollegeDeleted(col, deletedMatcher)) {
+          if (col.id) deletedMatcher.ids.add(String(col.id).toLowerCase());
+          if (Array.isArray(col.aliasIds)) {
+            col.aliasIds.forEach((aid) => deletedMatcher.ids.add(String(aid).toLowerCase()));
+          }
+          continue;
+        }
+        active.push(col);
+      }
+      return active;
+    };
+
+    const buildScopedDataset = (candidateColleges, restrictRegsToColleges) => {
+      const colleges = filterDeletedColleges(candidateColleges);
+      const activeCollegeIds = new Set(colleges.map((c) => c.id));
+      const { registrations: mergedRegs, rawDocsAligned: mergedRawDocs } =
+        mergeRegistrationsAcrossClusters(rawRegEntries, candidateColleges);
+
+      const registrations = [];
+      const rawDocsAligned = [];
+      for (let i = 0; i < mergedRegs.length; i += 1) {
+        const reg = mergedRegs[i];
+        if (reg.collegeId && isCollegeDeleted({ id: reg.collegeId }, deletedMatcher)) {
+          continue;
+        }
+        if (restrictRegsToColleges && (!reg.collegeId || !activeCollegeIds.has(reg.collegeId))) {
+          continue;
+        }
+        registrations.push(reg);
+        rawDocsAligned.push(mergedRawDocs[i]);
+      }
+
+      const students = buildStudentsList(
+        rawDocsAligned,
+        registrations,
+        rawExternalUserEntries,
+        rawStudentEntries,
+        candidateColleges
+      ).filter((s) => {
+        if (s.collegeId && isCollegeDeleted({ id: s.collegeId }, deletedMatcher)) {
+          return false;
+        }
+        if (restrictRegsToColleges && (!s.collegeId || !activeCollegeIds.has(s.collegeId))) {
+          return false;
+        }
+        return true;
+      });
+
+      return { colleges, registrations, students };
+    };
+
+    let allColleges;
+    let views;
+    if (curatedCollegesOnly) {
+      const rawCluster2Cols = buildCluster2CollegesOnly(cluster2Result?.colleges || []);
+      const curatedColsAll = getCuratedColleges(rawCluster2Cols);
+      const curatedView = buildScopedDataset(curatedColsAll, true);
+      const cluster2View = buildScopedDataset(rawCluster2Cols, false);
+      allColleges = [...curatedColsAll, ...rawCluster2Cols];
+      views = {
+        curated: curatedView,
+        cluster2: cluster2View
+      };
+    } else {
+      const rawCollegeEntries = cluster2CollegesOnly
         ? cluster2Result?.colleges || []
         : [
             ...perClusterResults.flatMap((r) => r.colleges),
             ...rawCustomColleges.map((doc) => ({ clusterKey: 'dashboard', doc }))
           ];
-    const rawStudentEntries = perClusterResults.flatMap((r) => r.students);
-    const rawExternalUserEntries = perClusterResults.flatMap((r) => r.users);
-    const rawRegEntries = perClusterResults.flatMap((r) => r.registrations);
-
-    const allColleges = curatedCollegesOnly
-      ? getCuratedColleges(buildCluster2CollegesOnly(rawCollegeEntries))
-      : cluster2CollegesOnly
-      ? buildCluster2CollegesOnly(rawCollegeEntries)
-      : ensureFallbackColleges(
-          mergeCollegesAcrossClusters(rawCollegeEntries),
-          rawRegEntries,
-          rawExternalUserEntries,
-          rawDashboardUsers.map((doc) => ({ doc }))
-        );
-
-    const colleges = [];
-    for (const col of allColleges) {
-      if (isCollegeDeleted(col, deletedMatcher)) {
-        if (col.id) deletedMatcher.ids.add(String(col.id).toLowerCase());
-        if (Array.isArray(col.aliasIds)) {
-          col.aliasIds.forEach((aid) => deletedMatcher.ids.add(String(aid).toLowerCase()));
-        }
-        continue;
-      }
-      colleges.push(col);
+      const baseColleges = cluster2CollegesOnly
+        ? buildCluster2CollegesOnly(rawCollegeEntries)
+        : ensureFallbackColleges(
+            mergeCollegesAcrossClusters(rawCollegeEntries),
+            rawRegEntries,
+            rawExternalUserEntries,
+            rawDashboardUsers.map((doc) => ({ doc }))
+          );
+      const defaultView = buildScopedDataset(baseColleges, false);
+      allColleges = baseColleges;
+      views = {
+        curated: defaultView,
+        cluster2: defaultView
+      };
     }
 
+    const { colleges, registrations, students } = views.curated;
+
     const dashboardUsers = rawDashboardUsers
-      .map((doc) => normalizeUserDoc(doc, colleges))
+      .map((doc) => normalizeUserDoc(doc, allColleges))
       .filter(Boolean);
 
     const externalUsers = rawExternalUserEntries
-      .map(({ doc }) => normalizeUserDoc(doc, colleges))
+      .map(({ doc }) => normalizeUserDoc(doc, allColleges))
       .filter(Boolean);
 
-    const collegeDerivedUsers = buildCollegeEmailUsers(colleges);
+    const collegeDerivedUsers = buildCollegeEmailUsers(allColleges);
 
     const envConfiguredUsers = [
       ...(config.superAdminEmails || []).map((email, idx) => ({
@@ -705,45 +766,12 @@ async function loadSnapshot(forceRefresh = false) {
       });
     }
 
-    const { registrations: mergedRegs, rawDocsAligned: mergedRawDocs } =
-      mergeRegistrationsAcrossClusters(rawRegEntries, allColleges);
-
-    const activeCollegeIds = new Set(colleges.map((c) => c.id));
-    const registrations = [];
-    const rawDocsAligned = [];
-    for (let i = 0; i < mergedRegs.length; i += 1) {
-      const reg = mergedRegs[i];
-      if (reg.collegeId && isCollegeDeleted({ id: reg.collegeId }, deletedMatcher)) {
-        continue;
-      }
-      if (curatedCollegesOnly && (!reg.collegeId || !activeCollegeIds.has(reg.collegeId))) {
-        continue;
-      }
-      registrations.push(reg);
-      rawDocsAligned.push(mergedRawDocs[i]);
-    }
-
-    const students = buildStudentsList(
-      rawDocsAligned,
-      registrations,
-      rawExternalUserEntries,
-      rawStudentEntries,
-      allColleges
-    ).filter((s) => {
-      if (s.collegeId && isCollegeDeleted({ id: s.collegeId }, deletedMatcher)) {
-        return false;
-      }
-      if (curatedCollegesOnly && (!s.collegeId || !activeCollegeIds.has(s.collegeId))) {
-        return false;
-      }
-      return true;
-    });
-
     const snapshot = {
       colleges,
       users,
       registrations,
-      students
+      students,
+      views
     };
 
     cache.snapshot = snapshot;
@@ -759,39 +787,81 @@ async function loadSnapshot(forceRefresh = false) {
   }
 }
 
+function resolveSnapshotScope(snapshot, scopeOrUser = null) {
+  if (!snapshot?.views) return 'curated';
+  if (scopeOrUser === 'cluster2' || scopeOrUser === 'curated') {
+    return scopeOrUser;
+  }
+  const role = scopeOrUser && typeof scopeOrUser === 'object' ? scopeOrUser.role : '';
+  if (role === ROLES.SUPER_ADMIN) {
+    return 'cluster2';
+  }
+  if (role === ROLES.ADMIN) {
+    return 'curated';
+  }
+  if (role === ROLES.TPO && scopeOrUser?.collegeId) {
+    const inCurated = (snapshot.views.curated?.colleges || []).some(
+      (c) => c.id === scopeOrUser.collegeId
+    );
+    if (!inCurated) {
+      const inCluster2 = (snapshot.views.cluster2?.colleges || []).some(
+        (c) => c.id === scopeOrUser.collegeId
+      );
+      if (inCluster2) return 'cluster2';
+    }
+  }
+  return 'curated';
+}
+
 class MongoDataStore {
   async refresh() {
     cache.expiresAt = 0;
     return loadSnapshot(true);
   }
 
-  async getColleges() {
-    const { colleges } = await loadSnapshot();
-    return colleges;
+  async resolveScopeForUser(scopeOrUser = null) {
+    const snapshot = await loadSnapshot();
+    return resolveSnapshotScope(snapshot, scopeOrUser);
   }
 
-  async getCollegeById(collegeId) {
-    const colleges = await this.getColleges();
-    return colleges.find((c) => c.id === collegeId) || null;
+  async getColleges(scopeOrUser = null) {
+    const snapshot = await loadSnapshot();
+    const scope = resolveSnapshotScope(snapshot, scopeOrUser);
+    return snapshot.views?.[scope]?.colleges || snapshot.colleges;
   }
 
-  async getStudents() {
-    const { students } = await loadSnapshot();
-    return students;
+  async getCollegeById(collegeId, scopeOrUser = null) {
+    const colleges = await this.getColleges(scopeOrUser);
+    const direct = colleges.find((c) => c.id === collegeId);
+    if (direct) return direct;
+    // Fallback lookup across both views if explicitly called without role scope
+    if (!scopeOrUser) {
+      const snapshot = await loadSnapshot();
+      const c2Cols = snapshot.views?.cluster2?.colleges || [];
+      return c2Cols.find((c) => c.id === collegeId) || null;
+    }
+    return null;
   }
 
-  async getStudentById(studentId) {
-    const students = await this.getStudents();
+  async getStudents(scopeOrUser = null) {
+    const snapshot = await loadSnapshot();
+    const scope = resolveSnapshotScope(snapshot, scopeOrUser);
+    return snapshot.views?.[scope]?.students || snapshot.students;
+  }
+
+  async getStudentById(studentId, scopeOrUser = null) {
+    const students = await this.getStudents(scopeOrUser);
     return students.find((s) => s.id === studentId) || null;
   }
 
-  async getRegistrations() {
-    const { registrations } = await loadSnapshot();
-    return registrations;
+  async getRegistrations(scopeOrUser = null) {
+    const snapshot = await loadSnapshot();
+    const scope = resolveSnapshotScope(snapshot, scopeOrUser);
+    return snapshot.views?.[scope]?.registrations || snapshot.registrations;
   }
 
-  async getRegistrationById(registrationId) {
-    const registrations = await this.getRegistrations();
+  async getRegistrationById(registrationId, scopeOrUser = null) {
+    const registrations = await this.getRegistrations(scopeOrUser);
     return registrations.find((r) => r.registrationId === registrationId) || null;
   }
 

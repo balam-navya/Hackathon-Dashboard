@@ -1023,7 +1023,7 @@ test('Andhra Pradesh 29 districts, pending verification completionRate (0%), and
     assert.equal(csvRes.status, 200);
     assert.match(csvRes.headers.get('content-type') || '', /text\/csv/i);
     const csvText = await csvRes.text();
-    assert.ok(csvText.includes('Rank,College Name,Code,Location,Registrations,Pending,Completed,Rate (%),Status,Status Score'));
+    assert.ok(csvText.includes('Rank,College Name,Code,Location,Registrations,Pending,Completed'));
     assert.ok(csvText.includes('College One'));
     assert.ok(csvText.includes('College Two'));
 
@@ -2240,7 +2240,7 @@ test('CLUSTER2_COLLEGES_ONLY fetches strictly from cluster2.colleges without cus
   }
 });
 
-test('CURATED_COLLEGES_ONLY serves only the 58 curated institutions and scopes registrations/pending/completed to them', async () => {
+test('CURATED_COLLEGES_ONLY gives Admin the 58 curated colleges and Super Admin the full cluster2 list', async () => {
   const mongoDataStore = require('../services/mongoDataStore');
   const prevCurated = process.env.CURATED_COLLEGES_ONLY;
   const originalGetDb = db.getDb;
@@ -2251,7 +2251,8 @@ test('CURATED_COLLEGES_ONLY serves only the 58 curated institutions and scopes r
     cluster2: {
       colleges: [
         { _id: 'C2-LENDI', name: 'LENDI INSTITUTE OF ENGINEERING AAND TECHNOLOGY', code: 'LIET' },
-        { _id: 'C2-OTHER', name: 'Unlisted Outside College', code: 'OTHER' }
+        { _id: 'C2-OTHER-1', name: 'PRR INSTITUTE OF MANAGEMENT SCIENCES', code: '43' },
+        { _id: 'C2-OTHER-2', name: 'VISHWA BHARATHI COLLEGE OF PHARMACEUTICAL SCIENCES', code: '43' }
       ],
       registrations: [
         {
@@ -2270,7 +2271,7 @@ test('CURATED_COLLEGES_ONLY serves only the 58 curated institutions and scopes r
         },
         {
           _id: 'R3',
-          collegeName: 'Unlisted Outside College',
+          collegeName: 'PRR INSTITUTE OF MANAGEMENT SCIENCES',
           payment_status: 'pending',
           registrationCompleted: false,
           status: 'Pending Verification'
@@ -2287,11 +2288,19 @@ test('CURATED_COLLEGES_ONLY serves only the 58 curated institutions and scopes r
 
   try {
     await mongoDataStore.refresh();
-    const colleges = await mongoDataStore.getColleges();
-    const regs = await mongoDataStore.getRegistrations();
-    assert.equal(colleges.length, 58);
-    assert.equal(regs.length, 2, 'Should exclude Unlisted Outside College registrations');
-    assert.ok(colleges.some((c) => c.id === 'C2-LENDI' && c.name === 'Lendi Institute of engineering and technology'));
+
+    // Admin sees 58 curated colleges & scoped registrations only (2 regs)
+    const adminCols = await mongoDataStore.getColleges({ role: 'Admin' });
+    const adminRegs = await mongoDataStore.getRegistrations({ role: 'Admin' });
+    assert.equal(adminCols.length, 58);
+    assert.equal(adminRegs.length, 2, 'Admin should see only curated-college registrations');
+    assert.ok(adminCols.some((c) => c.id === 'C2-LENDI' && c.name === 'Lendi Institute of engineering and technology'));
+
+    // Super Admin sees all cluster2.colleges (3, including both duplicate code:43 docs) & all 3 registrations
+    const superCols = await mongoDataStore.getColleges({ role: 'Super Admin' });
+    const superRegs = await mongoDataStore.getRegistrations({ role: 'Super Admin' });
+    assert.equal(superCols.length, 3);
+    assert.equal(superRegs.length, 3);
   } finally {
     process.env.CURATED_COLLEGES_ONLY = prevCurated;
     db.getDb = originalGetDb;

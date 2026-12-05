@@ -66,17 +66,17 @@ function buildTrendSeries(registrations) {
   });
 }
 
-async function getCollegeDashboardSummary(collegeId) {
+async function getCollegeDashboardSummary(collegeId, scopeOrUser = null) {
   if (!collegeId) {
     throw new AppError('No college is associated with this account.', 400, 'COLLEGE_NOT_ASSIGNED');
   }
 
   const [college, students, registrations, rankings, strictRankings] = await Promise.all([
-    dataStore.getCollegeById(collegeId),
-    dataStore.getStudents(),
-    dataStore.getRegistrations(),
-    rankingService.computeAllCollegeRankings(),
-    rankingService.computeStrictLeaderboardRankings()
+    dataStore.getCollegeById(collegeId, scopeOrUser),
+    dataStore.getStudents(scopeOrUser),
+    dataStore.getRegistrations(scopeOrUser),
+    rankingService.computeAllCollegeRankings(scopeOrUser),
+    rankingService.computeStrictLeaderboardRankings(scopeOrUser)
   ]);
 
   const topThree = strictRankings.slice(0, 3);
@@ -183,13 +183,13 @@ async function getCollegeDashboardSummary(collegeId) {
   };
 }
 
-async function getAdminDashboardSummary() {
+async function getAdminDashboardSummary(scopeOrUser = null) {
   const [colleges, students, registrations, rankings, strictRankings] = await Promise.all([
-    dataStore.getColleges(),
-    dataStore.getStudents(),
-    dataStore.getRegistrations(),
-    rankingService.computeAllCollegeRankings(),
-    rankingService.computeStrictLeaderboardRankings()
+    dataStore.getColleges(scopeOrUser),
+    dataStore.getStudents(scopeOrUser),
+    dataStore.getRegistrations(scopeOrUser),
+    rankingService.computeAllCollegeRankings(scopeOrUser),
+    rankingService.computeStrictLeaderboardRankings(scopeOrUser)
   ]);
 
   const topThree = strictRankings.slice(0, 3);

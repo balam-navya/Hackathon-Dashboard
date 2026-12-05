@@ -54,29 +54,30 @@ function derivePerformanceTier(completionRate, count) {
   return 'Low';
 }
 
-let rankingsCache = {
-  collegesRef: null,
-  studentsRef: null,
-  registrationsRef: null,
-  result: null,
-  strictResult: null
-};
+const rankingsCacheByScope = new Map();
 
-async function computeRankingsBundle() {
+async function computeRankingsBundle(scopeOrUser = null) {
+  const scope =
+    typeof dataStore.resolveScopeForUser === 'function'
+      ? await dataStore.resolveScopeForUser(scopeOrUser)
+      : 'default';
+
   const [colleges, students, registrations] = await Promise.all([
-    dataStore.getColleges(),
-    dataStore.getStudents(),
-    dataStore.getRegistrations()
+    dataStore.getColleges(scopeOrUser),
+    dataStore.getStudents(scopeOrUser),
+    dataStore.getRegistrations(scopeOrUser)
   ]);
 
+  const cached = rankingsCacheByScope.get(scope);
   if (
-    rankingsCache.result &&
-    rankingsCache.strictResult &&
-    rankingsCache.collegesRef === colleges &&
-    rankingsCache.studentsRef === students &&
-    rankingsCache.registrationsRef === registrations
+    cached &&
+    cached.result &&
+    cached.strictResult &&
+    cached.collegesRef === colleges &&
+    cached.studentsRef === students &&
+    cached.registrationsRef === registrations
   ) {
-    return { overall: rankingsCache.result, strict: rankingsCache.strictResult };
+    return { overall: cached.result, strict: cached.strictResult };
   }
 
   const statsMap = new Map();
@@ -340,13 +341,13 @@ async function computeRankingsBundle() {
     ...entry
   }));
 
-  rankingsCache = {
+  rankingsCacheByScope.set(scope, {
     collegesRef: colleges,
     studentsRef: students,
     registrationsRef: registrations,
     result: overallRanked,
     strictResult: strictRanked
-  };
+  });
 
   return { overall: overallRanked, strict: strictRanked };
 }
@@ -355,8 +356,8 @@ async function computeRankingsBundle() {
  * Computes institutional metrics across all submitted registrations
  * (used by overview summaries and profile views).
  */
-async function computeAllCollegeRankings() {
-  const { overall } = await computeRankingsBundle();
+async function computeAllCollegeRankings(scopeOrUser = null) {
+  const { overall } = await computeRankingsBundle(scopeOrUser);
   return overall;
 }
 
@@ -364,13 +365,13 @@ async function computeAllCollegeRankings() {
  * Computes institutional rankings strictly from completed registrations
  * (payment_status === "success" && registrationCompleted === true) across all colleges.
  */
-async function computeStrictLeaderboardRankings() {
-  const { strict } = await computeRankingsBundle();
+async function computeStrictLeaderboardRankings(scopeOrUser = null) {
+  const { strict } = await computeRankingsBundle(scopeOrUser);
   return strict;
 }
 
-async function getTopThree() {
-  const rankings = await computeStrictLeaderboardRankings();
+async function getTopThree(scopeOrUser = null) {
+  const rankings = await computeStrictLeaderboardRankings(scopeOrUser);
   return rankings.slice(0, 3);
 }
 
@@ -473,8 +474,8 @@ function filterAndSortRankings(
   });
 }
 
-async function getExportRankings(filters = {}) {
-  const allRankings = await computeStrictLeaderboardRankings();
+async function getExportRankings(filters = {}, scopeOrUser = null) {
+  const allRankings = await computeStrictLeaderboardRankings(scopeOrUser);
   return filterAndSortRankings(allRankings, filters);
 }
 
@@ -486,9 +487,10 @@ async function getLeaderboard({
   sortOrder = 'asc',
   page = 1,
   limit = 10,
-  loggedInCollegeId = null
+  loggedInCollegeId = null,
+  scopeOrUser = null
 }) {
-  const allRankings = await computeStrictLeaderboardRankings();
+  const allRankings = await computeStrictLeaderboardRankings(scopeOrUser);
   const totalParticipatingColleges = allRankings.length;
 
   const districtCounts = {};

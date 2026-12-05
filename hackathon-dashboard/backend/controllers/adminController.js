@@ -6,7 +6,7 @@ const { sendSuccess } = require('../utils/responseUtils');
 
 async function getAdminSummary(req, res, next) {
   try {
-    const data = await adminService.getAdminSummary();
+    const data = await adminService.getAdminSummary(req.user);
     return sendSuccess(res, data, 'Admin summary retrieved.');
   } catch (err) {
     return next(err);
@@ -16,13 +16,16 @@ async function getAdminSummary(req, res, next) {
 async function getAdminColleges(req, res, next) {
   try {
     const { page, limit } = parsePagination(req.query, 10, 50);
-    const data = await adminService.getAdminColleges({
-      search: req.query.search || '',
-      sortBy: req.query.sortBy || 'rank',
-      sortOrder: req.query.sortOrder || 'asc',
-      page,
-      limit
-    });
+    const data = await adminService.getAdminColleges(
+      {
+        search: req.query.search || '',
+        sortBy: req.query.sortBy || 'rank',
+        sortOrder: req.query.sortOrder || 'asc',
+        page,
+        limit
+      },
+      req.user
+    );
     return sendSuccess(res, data, 'Admin college statistics retrieved.');
   } catch (err) {
     return next(err);

@@ -12,7 +12,8 @@ async function listColleges(req, res, next) {
       sortBy: req.query.sortBy || 'rank',
       sortOrder: req.query.sortOrder || 'asc',
       page,
-      limit
+      limit,
+      scopeOrUser: req.user
     });
     return sendSuccess(res, data, 'Colleges retrieved.');
   } catch (err) {

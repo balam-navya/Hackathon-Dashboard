@@ -131,10 +131,6 @@ export default function CollegeProfilePage() {
     (apiStatus.overall > 0 || derivedStatus.overall === 0) &&
     apiStatus.completed + apiStatus.pending === apiStatus.overall;
   const statusSummary = hasValidApiStatus ? apiStatus : derivedStatus;
-  const verifiedPct =
-    statusSummary.overall > 0
-      ? Number(((statusSummary.completed / statusSummary.overall) * 100).toFixed(1))
-      : 0;
 
   const departments = data?.analytics?.byDepartment || [];
   const events = data?.analytics?.byEvent || [];
@@ -162,7 +158,7 @@ export default function CollegeProfilePage() {
 
       {!loading && !error && college && rankInfo && (
         <>
-          <section className="kpi-grid kpi-grid-5">
+          <section className="kpi-grid">
             <div className="kpi-card" style={{ cursor: 'default' }}>
               <div className="kpi-label">Overall Competition Rank</div>
               <div className="kpi-value">
@@ -183,13 +179,6 @@ export default function CollegeProfilePage() {
               <div className="kpi-label">Individuals</div>
               <div className="kpi-value">{individualCount}</div>
               <div className="kpi-meta">Solo registrations</div>
-            </div>
-            <div className="kpi-card" style={{ cursor: 'default' }}>
-              <div className="kpi-label">Rate (%)</div>
-              <div className="kpi-value">{verifiedPct}%</div>
-              <div className="kpi-meta">
-                {statusSummary.completed} verified · {statusSummary.pending} pending
-              </div>
             </div>
           </section>
 
@@ -282,9 +271,9 @@ export default function CollegeProfilePage() {
             <div className="card status-overview-card">
               <div className="card-header">
                 <div>
-                  <h2 className="card-title">Registration Status Overview</h2>
+                  <h2 className="card-title">Registration Overview</h2>
                   <p className="card-subtitle">
-                    Live verification status across your college registrations
+                    Registrations, pending, and completed counts for this institution
                   </p>
                 </div>
               </div>
@@ -316,7 +305,7 @@ export default function CollegeProfilePage() {
                   <div className="status-summary-top">
                     <span className="status-summary-badge">
                       <span className="status-summary-dot" aria-hidden="true" />
-                      Overall
+                      Registrations
                     </span>
                   </div>
                   <div className="status-summary-value">{statusSummary.overall}</div>
@@ -325,21 +314,6 @@ export default function CollegeProfilePage() {
               </div>
 
               <div className="status-overview-insights">
-                <div className="status-progress-block">
-                  <div className="status-progress-head">
-                    <span>Verification Completion</span>
-                    <strong>
-                      {statusSummary.completed} / {statusSummary.overall} ({verifiedPct}%)
-                    </strong>
-                  </div>
-                  <div className="status-progress-track" aria-hidden="true">
-                    <div
-                      className="status-progress-fill"
-                      style={{ width: `${Math.min(100, Math.max(0, verifiedPct))}%` }}
-                    />
-                  </div>
-                </div>
-
                 <div className="status-split-grid">
                   <div className="status-split-item">
                     <span className="status-split-label">Team Participation</span>

@@ -11,35 +11,11 @@ import { useSmoothSearch } from '../hooks/useSmoothSearch';
 
 const MAX_COMPARE_COUNT = 3;
 
-function getStatusBadgeClass(tier = '') {
-  const lower = String(tier).trim().toLowerCase();
-  if (lower === 'high') return 'perf-high';
-  if (lower === 'on track' || lower === 'on_track') return 'perf-ontrack';
-  if (lower === 'low') return 'perf-low';
-  return 'perf-zero';
-}
-
 function getDisplayLocation(item) {
   return (
     item.district ||
     (item.city && item.city !== '—' ? `${item.city}, ${item.state}` : 'Unknown')
   );
-}
-
-function getVerifiedRate(item) {
-  if (typeof item?.completionRate === 'number' && !Number.isNaN(item.completionRate)) {
-    return item.completionRate;
-  }
-  const submitted = item?.submittedRegistrations ?? item?.totalRegistrations ?? 0;
-  const verifiedCount = item?.completedCount ?? 0;
-  return submitted > 0 ? Number(((verifiedCount / submitted) * 100).toFixed(1)) : 0;
-}
-
-function getRateStatusTier(ratePct) {
-  if (ratePct >= 70) return 'High';
-  if (ratePct >= 40) return 'On Track';
-  if (ratePct > 0) return 'Low';
-  return 'Zero';
 }
 
 /**
@@ -73,7 +49,6 @@ export default function CollegeLeaderboardSection({
   });
 
   const [districtFilter, setDistrictFilter] = useState('');
-  const [performanceFilter, setPerformanceFilter] = useState('all');
   const [sortBy, setSortBy] = useState('rank');
   const [sortOrder, setSortOrder] = useState('asc');
 
@@ -104,7 +79,6 @@ export default function CollegeLeaderboardSection({
           {
             search,
             district: districtFilter,
-            performance: performanceFilter !== 'all' ? performanceFilter : '',
             sortBy,
             sortOrder,
             page,
@@ -137,7 +111,7 @@ export default function CollegeLeaderboardSection({
         }
       }
     },
-    [search, districtFilter, performanceFilter, sortBy, sortOrder, page, limit, onDataLoaded, nextAbortSignal]
+    [search, districtFilter, sortBy, sortOrder, page, limit, onDataLoaded, nextAbortSignal]
   );
 
   useEffect(() => {
@@ -155,11 +129,6 @@ export default function CollegeLeaderboardSection({
 
   function handleDistrictChange(nextDistrict) {
     setDistrictFilter(nextDistrict);
-    setPage(1);
-  }
-
-  function handlePerformanceChange(nextPerf) {
-    setPerformanceFilter(nextPerf);
     setPage(1);
   }
 
@@ -181,7 +150,6 @@ export default function CollegeLeaderboardSection({
   function handleReset() {
     clearSearch();
     setDistrictFilter('');
-    setPerformanceFilter('all');
     setSortBy('rank');
     setSortOrder('asc');
     setLimit(10);
@@ -248,7 +216,6 @@ export default function CollegeLeaderboardSection({
         format,
         search,
         district: districtFilter,
-        performance: performanceFilter !== 'all' ? performanceFilter : '',
         sortBy,
         sortOrder
       });
@@ -299,20 +266,20 @@ export default function CollegeLeaderboardSection({
                   </strong>
                 </div>
                 <div className="position-stat-pill">
-                  <span>Completed Registrations</span>
-                  <strong>{pos.totalRegistrations ?? pos.completedCount ?? 0}</strong>
+                  <span>Registrations</span>
+                  <strong>{pos.submittedRegistrations ?? pos.totalRegistrations ?? 0}</strong>
+                </div>
+                <div className="position-stat-pill">
+                  <span>Pending</span>
+                  <strong>{pos.pendingTotal ?? pos.pendingCount ?? 0}</strong>
+                </div>
+                <div className="position-stat-pill">
+                  <span>Completed</span>
+                  <strong>{pos.completedCount ?? pos.totalRegistrations ?? 0}</strong>
                 </div>
                 <div className="position-stat-pill">
                   <span>Total Students</span>
                   <strong>{pos.totalStudents ?? pos.studentsRegistered ?? 0}</strong>
-                </div>
-                <div className="position-stat-pill">
-                  <span>Rate (%)</span>
-                  <strong>{getVerifiedRate(pos)}%</strong>
-                </div>
-                <div className="position-stat-pill">
-                  <span>Status</span>
-                  <strong>{getRateStatusTier(getVerifiedRate(pos))}</strong>
                 </div>
               </div>
             </>
@@ -350,7 +317,7 @@ export default function CollegeLeaderboardSection({
                 </span>
               </div>
               <p className="card-subtitle">
-                Side-by-side institutional standings across registrations, verification rate, and status
+                Side-by-side institutional standings across registrations, pending, and completed counts
               </p>
             </div>
             <button
@@ -364,7 +331,12 @@ export default function CollegeLeaderboardSection({
 
           <div className="compare-grid">
             {comparedColleges.map((col) => {
-              const ratePct = getVerifiedRate(col);
+              const submitted = col.submittedRegistrations ?? col.totalRegistrations ?? 0;
+              const pending =
+                col.pendingTotal ??
+                col.pendingCount ??
+                Math.max(0, submitted - (col.totalRegistrations ?? 0));
+              const completed = col.completedCount ?? col.totalRegistrations ?? 0;
               const isLeader =
                 comparedColleges.length > 1 &&
                 (col.totalRegistrations ?? 0) === maxCompareRegs &&
@@ -405,33 +377,20 @@ export default function CollegeLeaderboardSection({
 
                   <div className="compare-metrics-grid">
                     <div className="compare-metric-cell">
-                      <span>Completed Registrations</span>
-                      <strong>{col.totalRegistrations ?? 0}</strong>
+                      <span>Registrations</span>
+                      <strong>{submitted}</strong>
                     </div>
                     <div className="compare-metric-cell">
-                      <span>Total Students</span>
-                      <strong>{col.totalStudents ?? col.studentsRegistered ?? 0}</strong>
+                      <span>Pending</span>
+                      <strong>{pending}</strong>
                     </div>
                     <div className="compare-metric-cell">
-                      <span>Rate (%)</span>
-                      <strong>{ratePct}%</strong>
-                    </div>
-                    <div className="compare-metric-cell">
-                      <span>Status</span>
-                      <span
-                        className={`perf-badge ${getStatusBadgeClass(getRateStatusTier(ratePct))}`}
-                      >
-                        <span className="perf-badge-dot" aria-hidden="true" />
-                        {getRateStatusTier(ratePct)}
-                      </span>
+                      <span>Completed</span>
+                      <strong>{completed}</strong>
                     </div>
                     <div className="compare-metric-cell">
                       <span>Teams</span>
                       <strong>{col.teamCount ?? 0}</strong>
-                    </div>
-                    <div className="compare-metric-cell">
-                      <span>Pending</span>
-                      <strong>{col.pendingTotal ?? col.pendingCount ?? 0}</strong>
                     </div>
                   </div>
                 </article>
@@ -519,9 +478,6 @@ export default function CollegeLeaderboardSection({
           onDistrictChange={handleDistrictChange}
           availableDistricts={data?.availableDistricts || AP_DISTRICTS_29}
           districtCounts={data?.districtCounts || {}}
-          performanceFilter={performanceFilter}
-          onPerformanceChange={handlePerformanceChange}
-          performanceCounts={data?.performanceCounts || {}}
           sortBy={sortBy}
           sortOrder={sortOrder}
           onSortPresetChange={handleSortPresetChange}
@@ -571,25 +527,21 @@ export default function CollegeLeaderboardSection({
                       {renderSortHeader('Pending', 'pendingTotal')}
                     </th>
                     <th
-                      className="sortable col-metric-sm"
+                      className="sortable col-metric"
                       title="Counted only when payment_status is success and registrationCompleted is true"
                       onClick={() => handleHeaderSort('totalRegistrations')}
                     >
                       {renderSortHeader('Completed', 'totalRegistrations')}
                     </th>
-                    <th className="sortable col-metric-sm" onClick={() => handleHeaderSort('completionRate')}>
-                      {renderSortHeader('Rate (%)', 'completionRate')}
-                    </th>
-                    <th className="col-perf">Status</th>
                     {isAdminRole && <th className="col-action">Action</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {data.items.length === 0 ? (
                     <tr>
-                      <td colSpan={isAdminRole ? 11 : 10} className="empty-state">
-                        {searchInput.trim() || districtFilter || performanceFilter !== 'all'
-                          ? 'No institutions match the active location, performance, or search filters.'
+                      <td colSpan={isAdminRole ? 9 : 8} className="empty-state">
+                        {searchInput.trim() || districtFilter
+                          ? 'No institutions match the active location or search filters.'
                           : 'No participating colleges or registrations found yet.'}
                       </td>
                     </tr>
@@ -600,8 +552,6 @@ export default function CollegeLeaderboardSection({
                       const pendingCount =
                         item.pendingTotal ?? item.pendingCount ?? Math.max(0, submittedRegs - totalRegs);
                       const completedCount = item.completedCount ?? totalRegs;
-                      const ratePct = getVerifiedRate(item);
-                      const statusTier = getRateStatusTier(ratePct);
                       const displayLocation = getDisplayLocation(item);
                       const isCompared = comparedColleges.some(
                         (c) => c.collegeId === item.collegeId
@@ -666,20 +616,8 @@ export default function CollegeLeaderboardSection({
                           <td className="col-metric-sm">
                             <span>{pendingCount}</span>
                           </td>
-                          <td className="col-metric-sm">
+                          <td className="col-metric">
                             <strong>{completedCount}</strong>
-                          </td>
-                          <td className="col-metric-sm">
-                            <strong>{ratePct}%</strong>
-                          </td>
-                          <td className="col-perf">
-                            <span
-                              className={`perf-badge ${getStatusBadgeClass(statusTier)}`}
-                              title={`Status by Rate (%): High >= 70%, On Track 40-69.9%, Low 0.1-39.9%, Zero 0%`}
-                            >
-                              <span className="perf-badge-dot" aria-hidden="true" />
-                              {statusTier}
-                            </span>
                           </td>
                           {isAdminRole && (
                             <td className="col-action" onClick={(e) => e.stopPropagation()}>

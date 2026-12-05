@@ -12,9 +12,10 @@ async function listColleges({
   sortBy = 'rank',
   sortOrder = 'asc',
   page = 1,
-  limit = 15
+  limit = 15,
+  scopeOrUser = null
 }) {
-  const rankings = await rankingService.computeAllCollegeRankings();
+  const rankings = await rankingService.computeAllCollegeRankings(scopeOrUser);
   const sorted = rankingService.filterAndSortRankings(rankings, {
     search,
     district,
@@ -35,11 +36,11 @@ async function getCollegeById({ user, collegeId }) {
   }
 
   const [college, rankings, strictRankings, students, registrations, users] = await Promise.all([
-    dataStore.getCollegeById(collegeId),
-    rankingService.computeAllCollegeRankings(),
-    rankingService.computeStrictLeaderboardRankings(),
-    dataStore.getStudents(),
-    dataStore.getRegistrations(),
+    dataStore.getCollegeById(collegeId, user),
+    rankingService.computeAllCollegeRankings(user),
+    rankingService.computeStrictLeaderboardRankings(user),
+    dataStore.getStudents(user),
+    dataStore.getRegistrations(user),
     dataStore.getUsers()
   ]);
 

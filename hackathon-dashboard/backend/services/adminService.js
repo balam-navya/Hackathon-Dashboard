@@ -4,12 +4,12 @@ const collegeService = require('./collegeService');
 const analyticsService = require('./analyticsService');
 const { AppError } = require('../utils/responseUtils');
 
-async function getAdminSummary() {
-  return analyticsService.getAdminDashboardSummary();
+async function getAdminSummary(user = null) {
+  return analyticsService.getAdminDashboardSummary(user);
 }
 
-async function getAdminColleges(query = {}) {
-  return collegeService.listColleges(query);
+async function getAdminColleges(query = {}, user = null) {
+  return collegeService.listColleges({ ...query, scopeOrUser: user });
 }
 
 async function deleteCollege({ collegeId, actingUser = null } = {}) {
@@ -18,7 +18,7 @@ async function deleteCollege({ collegeId, actingUser = null } = {}) {
     throw new AppError('College ID is required.', 400, 'COLLEGE_ID_REQUIRED');
   }
 
-  const college = await dataStore.getCollegeById(cleanId);
+  const college = await dataStore.getCollegeById(cleanId, actingUser);
   if (!college) {
     throw new AppError('College not found.', 404, 'COLLEGE_NOT_FOUND');
   }

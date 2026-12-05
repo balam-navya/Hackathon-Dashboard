@@ -33,14 +33,6 @@ export const AP_DISTRICTS_29 = [
   'YSR Kadapa'
 ];
 
-const PERFORMANCE_OPTIONS = [
-  { key: 'all', label: 'All' },
-  { key: 'high', label: 'High' },
-  { key: 'on_track', label: 'On Track' },
-  { key: 'low', label: 'Low' },
-  { key: 'zero', label: 'Zero' }
-];
-
 export const SORT_PRESETS = [
   {
     key: 'rank:asc',
@@ -76,26 +68,10 @@ export const SORT_PRESETS = [
   },
   {
     key: 'totalRegistrations:asc',
-    label: 'Completed Registrations (Low to High)',
-    shortLabel: 'Completed Regs',
+    label: 'Completed (Low to High)',
+    shortLabel: 'Completed',
     direction: 'Low → High',
     sortBy: 'totalRegistrations',
-    sortOrder: 'asc'
-  },
-  {
-    key: 'completionRate:desc',
-    label: 'Rate (%) (High to Low)',
-    shortLabel: 'Rate (%)',
-    direction: 'High → Low',
-    sortBy: 'completionRate',
-    sortOrder: 'desc'
-  },
-  {
-    key: 'completionRate:asc',
-    label: 'Rate (%) (Low to High)',
-    shortLabel: 'Rate (%)',
-    direction: 'Low → High',
-    sortBy: 'completionRate',
     sortOrder: 'asc'
   },
   {
@@ -118,9 +94,6 @@ export default function CollegeToolbar({
   onDistrictChange = () => {},
   availableDistricts = AP_DISTRICTS_29,
   districtCounts = {},
-  performanceFilter = 'all',
-  onPerformanceChange = () => {},
-  performanceCounts = {},
   sortBy,
   sortOrder,
   onSortPresetChange,
@@ -129,10 +102,8 @@ export default function CollegeToolbar({
 }) {
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [districtMenuOpen, setDistrictMenuOpen] = useState(false);
-  const [perfMenuOpen, setPerfMenuOpen] = useState(false);
   const sortDropdownRef = useRef(null);
   const districtDropdownRef = useRef(null);
-  const perfDropdownRef = useRef(null);
 
   const baseDistricts =
     Array.isArray(availableDistricts) && availableDistricts.length > 0
@@ -145,13 +116,10 @@ export default function CollegeToolbar({
   const currentKey = `${sortBy}:${sortOrder}`;
   const currentPreset =
     SORT_PRESETS.find((p) => p.key === currentKey) || SORT_PRESETS[0];
-  const currentPerf =
-    PERFORMANCE_OPTIONS.find((p) => p.key === performanceFilter) || PERFORMANCE_OPTIONS[0];
 
   const isFiltered = Boolean(
     searchInput ||
       districtFilter ||
-      (performanceFilter && performanceFilter !== 'all') ||
       sortBy !== 'rank' ||
       sortOrder !== 'asc'
   );
@@ -164,15 +132,11 @@ export default function CollegeToolbar({
       if (districtDropdownRef.current && !districtDropdownRef.current.contains(e.target)) {
         setDistrictMenuOpen(false);
       }
-      if (perfDropdownRef.current && !perfDropdownRef.current.contains(e.target)) {
-        setPerfMenuOpen(false);
-      }
     }
     function handleEscape(e) {
       if (e.key === 'Escape') {
         setSortMenuOpen(false);
         setDistrictMenuOpen(false);
-        setPerfMenuOpen(false);
       }
     }
     document.addEventListener('mousedown', handleOutsideClick);
@@ -185,7 +149,7 @@ export default function CollegeToolbar({
 
   return (
     <div className="pro-toolbar-panel">
-      <div className="pro-toolbar-row pro-toolbar-row-5">
+      <div className="pro-toolbar-row">
         <div className="pro-search-group">
           <label htmlFor={inputId} className="field-label">
             Search Colleges
@@ -215,7 +179,6 @@ export default function CollegeToolbar({
               aria-labelledby={`${inputId}-location-label`}
               onClick={() => {
                 setDistrictMenuOpen((prev) => !prev);
-                setPerfMenuOpen(false);
                 setSortMenuOpen(false);
               }}
             >
@@ -281,71 +244,6 @@ export default function CollegeToolbar({
           </div>
         </div>
 
-        <div className="pro-control-group" ref={perfDropdownRef}>
-          <span className="field-label" id={`${inputId}-perf-label`}>
-            Performance
-          </span>
-          <div className="pro-dropdown">
-            <button
-              type="button"
-              className={`pro-dropdown-trigger ${perfMenuOpen ? 'open' : ''}`}
-              aria-haspopup="listbox"
-              aria-expanded={perfMenuOpen}
-              aria-labelledby={`${inputId}-perf-label`}
-              onClick={() => {
-                setPerfMenuOpen((prev) => !prev);
-                setDistrictMenuOpen(false);
-                setSortMenuOpen(false);
-              }}
-            >
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {currentPerf.label}
-              </span>
-              <svg
-                className={`pro-dropdown-chevron ${perfMenuOpen ? 'rotated' : ''}`}
-                viewBox="0 0 20 20"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M5 7.5L10 12.5L15 7.5"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-
-            {perfMenuOpen && (
-              <ul className="pro-dropdown-menu" role="listbox">
-                {PERFORMANCE_OPTIONS.map((perf) => {
-                  const selected = perf.key === performanceFilter;
-                  const count =
-                    perf.key === 'all' ? totalCount : performanceCounts?.[perf.key];
-                  return (
-                    <li key={perf.key} role="option" aria-selected={selected}>
-                      <button
-                        type="button"
-                        className={`pro-dropdown-option ${selected ? 'selected' : ''}`}
-                        onClick={() => {
-                          onPerformanceChange(perf.key);
-                          setPerfMenuOpen(false);
-                        }}
-                      >
-                        <span>{perf.label}</span>
-                        {count !== undefined && count !== null && (
-                          <span className="pro-dropdown-count">{count}</span>
-                        )}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        </div>
-
         <div className="pro-control-group" ref={sortDropdownRef}>
           <span className="field-label" id={`${inputId}-sort-label`}>
             Sort By
@@ -360,7 +258,6 @@ export default function CollegeToolbar({
               onClick={() => {
                 setSortMenuOpen((prev) => !prev);
                 setDistrictMenuOpen(false);
-                setPerfMenuOpen(false);
               }}
             >
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -433,7 +330,6 @@ export default function CollegeToolbar({
             onClick={() => {
               setSortMenuOpen(false);
               setDistrictMenuOpen(false);
-              setPerfMenuOpen(false);
               onReset();
             }}
           >
