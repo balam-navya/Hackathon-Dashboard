@@ -80,6 +80,23 @@ function isCollegeDeleted(collegeOrRef, deletedMatcher) {
   return false;
 }
 
+function buildCluster2CollegesOnly(rawCluster2Colleges) {
+  const colleges = [];
+  const seenIds = new Set();
+
+  for (const { doc } of rawCluster2Colleges) {
+    const norm = normalizeCollegeDoc(doc);
+    if (!norm || !norm.id) continue;
+    const idKey = norm.id.toLowerCase();
+    if (seenIds.has(idKey)) continue;
+    seenIds.add(idKey);
+    norm.aliasIds = [norm.id];
+    colleges.push(norm);
+  }
+
+  return colleges;
+}
+
 function mergeCollegesAcrossClusters(rawCollegeEntries) {
   const merged = [];
   const byKey = new Map();
@@ -553,20 +570,30 @@ async function loadSnapshot(forceRefresh = false) {
       })
     );
 
-    const rawCollegeEntries = [
-      ...perClusterResults.flatMap((r) => r.colleges),
-      ...rawCustomColleges.map((doc) => ({ clusterKey: 'dashboard', doc }))
-    ];
+    const cluster2CollegesOnly =
+      process.env.CLUSTER2_COLLEGES_ONLY !== undefined
+        ? process.env.CLUSTER2_COLLEGES_ONLY !== 'false'
+        : Boolean(config.mongo.cluster2CollegesOnly);
+
+    const cluster2Result = perClusterResults.find((r) => r.clusterKey === 'cluster2');
+    const rawCollegeEntries = cluster2CollegesOnly
+      ? cluster2Result?.colleges || []
+      : [
+          ...perClusterResults.flatMap((r) => r.colleges),
+          ...rawCustomColleges.map((doc) => ({ clusterKey: 'dashboard', doc }))
+        ];
     const rawStudentEntries = perClusterResults.flatMap((r) => r.students);
     const rawExternalUserEntries = perClusterResults.flatMap((r) => r.users);
     const rawRegEntries = perClusterResults.flatMap((r) => r.registrations);
 
-    const allColleges = ensureFallbackColleges(
-      mergeCollegesAcrossClusters(rawCollegeEntries),
-      rawRegEntries,
-      rawExternalUserEntries,
-      rawDashboardUsers.map((doc) => ({ doc }))
-    );
+    const allColleges = cluster2CollegesOnly
+      ? buildCluster2CollegesOnly(rawCollegeEntries)
+      : ensureFallbackColleges(
+          mergeCollegesAcrossClusters(rawCollegeEntries),
+          rawRegEntries,
+          rawExternalUserEntries,
+          rawDashboardUsers.map((doc) => ({ doc }))
+        );
 
     const colleges = [];
     for (const col of allColleges) {

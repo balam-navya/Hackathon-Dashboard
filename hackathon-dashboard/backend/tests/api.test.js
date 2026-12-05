@@ -10,6 +10,7 @@ process.env.EMAIL_PACE_MS = '0';
 process.env.STRICT_ENV_ADMIN_ALLOWLIST = 'false';
 process.env.SUPER_ADMIN_EMAILS = '';
 process.env.ADMIN_EMAILS = '';
+process.env.CLUSTER2_COLLEGES_ONLY = 'false';
 
 const config = require('../config/env');
 const db = require('../config/db');
@@ -2191,4 +2192,49 @@ test('Tokenized precision search utility and leaderboard prefix ranking', async 
   assert.equal(lbRes.status, 200);
   assert.ok(lbRes.data.data.items.length >= 1);
   assert.equal(lbRes.data.data.items[0].code, 'VITV');
+});
+
+test('CLUSTER2_COLLEGES_ONLY fetches strictly from cluster2.colleges without custom/fallback or code collisions', async () => {
+  const mongoDataStore = require('../services/mongoDataStore');
+  const prevFlag = process.env.CLUSTER2_COLLEGES_ONLY;
+  const originalGetDb = db.getDb;
+
+  const fakeClusters = {
+    dashboard: {
+      custom_colleges: [{ id: 'CUSTOM-1', name: 'Custom Excel College', code: 'CUSTOM' }],
+      users: [{ id: 'USR-FB', email: 'fb@other.edu', collegeId: 'Fallback Synth College', role: 'TPO', isActive: true }]
+    },
+    cluster1: {
+      colleges: [{ _id: 'C1-1', name: 'Cluster 1 College', code: 'C1' }]
+    },
+    cluster2: {
+      colleges: [
+        { _id: 'C2-1', name: 'PRR Institute', code: '43' },
+        { _id: 'C2-2', name: 'Vishwa Bharathi Pharmacy', code: '43' }
+      ],
+      registrations: [{ registrationId: 'REG-FB', collegeName: 'Other Unlisted College', status: 'Pending' }]
+    },
+    cluster3: {
+      colleges: [{ _id: 'C3-1', name: 'Cluster 3 College', code: 'C3' }]
+    }
+  };
+
+  process.env.CLUSTER2_COLLEGES_ONLY = 'true';
+  db.getDb = async (key) => ({
+    collection: (name) => makeFakeCollection((fakeClusters[key] && fakeClusters[key][name]) || [])
+  });
+
+  try {
+    await mongoDataStore.refresh();
+    const colleges = await mongoDataStore.getColleges();
+    assert.equal(colleges.length, 2);
+    assert.deepEqual(
+      colleges.map((c) => c.id).sort(),
+      ['C2-1', 'C2-2']
+    );
+  } finally {
+    process.env.CLUSTER2_COLLEGES_ONLY = prevFlag;
+    db.getDb = originalGetDb;
+    await mongoDataStore.refresh();
+  }
 });
