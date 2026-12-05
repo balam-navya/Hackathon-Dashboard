@@ -734,12 +734,14 @@ test('mongoDataStore counts registrations strictly from registrations collection
     assert.equal(regs.length, 1);
 
     const students = await mongoDataStore.getStudents();
-    assert.equal(students.length, 3); // 1 leader + 2 team_members still tracked in students list
+    assert.equal(students.length, 1); // 1 top-level registration doc = 1 student entry (Option A)
 
     const rankings = await rankingService.computeAllCollegeRankings();
     const presidency = rankings.find((r) => r.collegeName === 'Presidency University');
     assert.ok(presidency, 'College inferred from registrations leader');
     assert.equal(presidency.totalRegistrations, 1); // strictly 1 doc in registrations collection
+    assert.equal(presidency.totalStudents, 1);
+    assert.equal(presidency.studentsRegistered, 1);
     assert.equal(presidency.teamCount, 1);
     assert.equal(presidency.pendingCount, 1);
   } finally {

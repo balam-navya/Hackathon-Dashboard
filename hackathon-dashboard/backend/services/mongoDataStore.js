@@ -321,21 +321,6 @@ function mergeRegistrationsAcrossClusters(rawRegEntries, colleges) {
   return { registrations, rawDocsAligned };
 }
 
-function expandRegistrationsForStudents(rawRegEntries, colleges) {
-  const expanded = rawRegEntries.flatMap(({ clusterKey, doc }) =>
-    expandRegistrationEntry(clusterKey, doc)
-  );
-  const rawDocs = [];
-  const normRegs = [];
-  for (const { doc } of expanded) {
-    const norm = normalizeRegistrationDoc(doc, colleges);
-    if (!norm || !norm.registrationId) continue;
-    rawDocs.push(doc);
-    normRegs.push(norm);
-  }
-  return { rawDocs, normRegs };
-}
-
 function buildStudentsList(
   rawRegDocs,
   normalizedRegs,
@@ -622,17 +607,14 @@ async function loadSnapshot(forceRefresh = false) {
       });
     }
 
-    const { registrations } = mergeRegistrationsAcrossClusters(
+    const { registrations, rawDocsAligned } = mergeRegistrationsAcrossClusters(
       rawRegEntries,
       colleges
     );
 
-    const { rawDocs: expandedStudentRawDocs, normRegs: expandedStudentRegs } =
-      expandRegistrationsForStudents(rawRegEntries, colleges);
-
     const students = buildStudentsList(
-      expandedStudentRawDocs,
-      expandedStudentRegs,
+      rawDocsAligned,
+      registrations,
       rawExternalUserEntries,
       rawStudentEntries,
       colleges
