@@ -1713,17 +1713,80 @@
 }
 
 @media (max-width: 720px) {
+  .overview-showcase {
+    gap: 16px;
+  }
+
   .kpi-grid,
-  .kpi-grid-5,
+  .kpi-grid-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kpi-card {
+    padding: 14px;
+  }
+
+  .kpi-value {
+    font-size: 22px;
+  }
+
   .highlight-stats-grid,
   .podium-grid,
   .detail-list,
-  .status-summary-grid {
+  .status-summary-grid,
+  .status-split-grid,
+  .compare-grid {
     grid-template-columns: 1fr;
+  }
+
+  .podium-card {
+    min-height: auto;
+  }
+
+  .podium-card-banner {
+    height: 60px;
+    padding: 10px 16px;
+  }
+
+  .podium-card-body {
+    padding: 0 16px 18px;
+    gap: 12px;
+  }
+
+  .podium-main-row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .podium-count-box {
+    align-items: flex-start;
+  }
+
+  .compare-panel-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
   }
 
   .ranked-board-toolbar {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .teammate-item {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .teammate-item > div:last-child {
+    text-align: left !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .kpi-grid,
+  .kpi-grid-5 {
+    grid-template-columns: 1fr;
   }
 }

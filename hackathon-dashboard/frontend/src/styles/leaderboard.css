@@ -156,6 +156,25 @@
   }
 }
 
+@media (max-width: 720px) {
+  .position-banner {
+    padding: 16px;
+    gap: 14px;
+  }
+
+  .position-banner-stats {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .position-stat-pill {
+    min-width: 0;
+    padding: 9px 12px;
+  }
+}
+
 @media (max-width: 560px) {
   .leaderboard-toolbar {
     grid-template-columns: 1fr;

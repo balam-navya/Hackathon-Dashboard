@@ -183,7 +183,6 @@ export default function Layout({
   const { showToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -299,68 +298,8 @@ export default function Layout({
             >
               <LogoutIcon />
             </button>
-
-            <button
-              type="button"
-              className="mobile-menu-btn"
-              aria-expanded={mobileOpen}
-              aria-label="Toggle navigation menu"
-              onClick={() => setMobileOpen((prev) => !prev)}
-            >
-              {mobileOpen ? 'Close' : 'Menu'}
-            </button>
           </div>
         </div>
-
-        {mobileOpen && (
-          <div className="mobile-nav-drawer">
-            <nav className="mobile-nav-links" aria-label="Mobile Navigation">
-              {navConfig.items.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  className={() => `nav-link ${isItemActive(item) ? 'active' : ''}`}
-                  onClick={() => setMobileOpen(false)}
-                >
-                  <NavIcon name={item.icon} />
-                  <span>{item.label}</span>
-                </NavLink>
-              ))}
-            </nav>
-            <div className="mobile-nav-footer">
-              <div>
-                <div className="navbar-user-name">{user?.fullName}</div>
-                <div className="mobile-nav-email">{user?.email}</div>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {onRefresh && (
-                  <button
-                    type="button"
-                    className="nav-refresh-icon-btn"
-                    title="Refresh Data"
-                    aria-label="Refresh Data"
-                    disabled={refreshing}
-                    onClick={handleRefresh}
-                  >
-                    <RefreshIcon spinning={refreshing} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="nav-logout-icon-btn"
-                  title="Sign Out"
-                  aria-label="Sign Out"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    setConfirmLogoutOpen(true);
-                  }}
-                >
-                  <LogoutIcon />
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
       </header>
 
       <div className="main-area">

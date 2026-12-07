@@ -1309,6 +1309,32 @@
   }
 }
 
+@media (max-width: 520px) {
+  .auth-page {
+    padding: 12px 10px;
+  }
+
+  .auth-lavender-aside {
+    padding: 18px 16px 14px;
+    border-radius: 18px 18px 0 0;
+  }
+
+  .auth-single-card {
+    padding: 22px 16px 20px;
+    border-radius: 0 0 18px 18px;
+  }
+
+  .auth-page-christmas .auth-single-card {
+    border-radius: 18px;
+    padding: 22px 16px 20px;
+  }
+
+  .otp-actions-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .auth-lavender-cubes-img,
   .christmas-santa-img,
