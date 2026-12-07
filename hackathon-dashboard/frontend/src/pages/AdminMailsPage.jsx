@@ -49,6 +49,7 @@ export default function AdminMailsPage() {
   const [selectedEmails, setSelectedEmails] = useState([]);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [accessChangeTarget, setAccessChangeTarget] = useState(null);
 
   // Add Single Mail modal
   const [singleModalOpen, setSingleModalOpen] = useState(false);
@@ -243,16 +244,16 @@ export default function AdminMailsPage() {
     }
   }
 
-  async function handleToggleAccess(item) {
+  async function handleToggleAccess(item, nextActive = !item.isActive) {
     setTogglingEmail(item.email);
     try {
-      const nextActive = !item.isActive;
       await api.setMailAccess(item.email, nextActive);
       showToast(
         nextActive
           ? `Access activated for ${item.email}.`
           : `Access removed for ${item.email}.`
       );
+      setAccessChangeTarget(null);
       await fetchMails({ silent: true });
     } catch (err) {
       showToast(err.message || 'Unable to update access.', 'error');
@@ -548,7 +549,11 @@ export default function AdminMailsPage() {
                                   item.isActive ? 'btn-danger-outline' : 'btn-primary'
                                 }`}
                                 disabled={isSelf || togglingEmail === item.email}
-                                onClick={() => handleToggleAccess(item)}
+                                onClick={() =>
+                                  item.isActive
+                                    ? setAccessChangeTarget(item)
+                                    : handleToggleAccess(item, true)
+                                }
                               >
                                 {togglingEmail === item.email
                                   ? 'Updating...'
@@ -838,6 +843,48 @@ export default function AdminMailsPage() {
                 onClick={handleConfirmDeleteSelected}
               >
                 {deleting ? 'Deleting...' : 'Delete Permanently'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {accessChangeTarget && (
+        <div
+          className="confirm-modal-backdrop"
+          role="presentation"
+          onClick={() => !togglingEmail && setAccessChangeTarget(null)}
+        >
+          <div
+            className="confirm-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="removeMailAccessDialogTitle"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="removeMailAccessDialogTitle" className="confirm-modal-title">
+              Remove Portal Access?
+            </h2>
+            <p className="confirm-modal-text">
+              Remove portal access for <strong>{accessChangeTarget.email}</strong>? The mail
+              account will remain in the directory.
+            </p>
+            <div className="confirm-modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={Boolean(togglingEmail)}
+                onClick={() => setAccessChangeTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn confirm-signout-btn"
+                disabled={Boolean(togglingEmail)}
+                onClick={() => handleToggleAccess(accessChangeTarget, false)}
+              >
+                {togglingEmail === accessChangeTarget.email ? 'Removing...' : 'Remove Access'}
               </button>
             </div>
           </div>

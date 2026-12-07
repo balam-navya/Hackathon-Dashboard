@@ -1,5 +1,52 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 const AUTH_TOKEN_KEY = 'hd_auth_token';
+const COLLEGE_PROFILE_CACHE_TTL_MS = 15000;
+const collegeProfileCache = new Map();
+const collegeProfileRequests = new Map();
+
+function clearCollegeProfileCache() {
+  collegeProfileCache.clear();
+  collegeProfileRequests.clear();
+}
+
+function getCollegeProfile(id, refresh) {
+  const cleanId = String(id || '').trim();
+  const authToken = getStoredAuthToken();
+  const endpoint = `/colleges/${encodeURIComponent(cleanId)}${buildQueryString({
+    refresh: refresh ? '1' : ''
+  })}`;
+  if (!authToken) return apiRequest(endpoint);
+
+  const cacheKey = `${authToken}:${cleanId}`;
+  const cached = collegeProfileCache.get(cacheKey);
+
+  if (!refresh && cached && Date.now() - cached.cachedAt < COLLEGE_PROFILE_CACHE_TTL_MS) {
+    return Promise.resolve(cached.data);
+  }
+  if (!refresh && collegeProfileRequests.has(cacheKey)) {
+    return collegeProfileRequests.get(cacheKey);
+  }
+
+  const request = apiRequest(endpoint)
+    .then((data) => {
+      if (getStoredAuthToken() === authToken) {
+        collegeProfileCache.set(cacheKey, { data, cachedAt: Date.now() });
+        if (collegeProfileCache.size > 8) {
+          const oldestKey = collegeProfileCache.keys().next().value;
+          if (oldestKey !== cacheKey) collegeProfileCache.delete(oldestKey);
+        }
+      }
+      return data;
+    })
+    .finally(() => {
+      if (collegeProfileRequests.get(cacheKey) === request) {
+        collegeProfileRequests.delete(cacheKey);
+      }
+    });
+
+  collegeProfileRequests.set(cacheKey, request);
+  return request;
+}
 
 export function getStoredAuthToken() {
   try {
@@ -11,6 +58,7 @@ export function getStoredAuthToken() {
 
 export function setStoredAuthToken(token) {
   const clean = String(token || '').trim();
+  clearCollegeProfileCache();
   try {
     if (clean) {
       localStorage.setItem(AUTH_TOKEN_KEY, clean);
@@ -206,8 +254,7 @@ export const api = {
     apiRequest(`/students/${encodeURIComponent(id)}`),
   getColleges: (params = {}, requestOptions = {}) =>
     apiRequest(`/colleges${buildQueryString(params)}`, requestOptions),
-  getCollegeById: (id, { refresh = false } = {}) =>
-    apiRequest(`/colleges/${encodeURIComponent(id)}${buildQueryString({ refresh: refresh ? '1' : '' })}`),
+  getCollegeById: (id, { refresh = false } = {}) => getCollegeProfile(id, refresh),
   getAdminSummary: ({ refresh = false } = {}) =>
     apiRequest(`/admin/summary${buildQueryString({ refresh: refresh ? '1' : '' })}`),
   deleteAdminCollege: (id) =>

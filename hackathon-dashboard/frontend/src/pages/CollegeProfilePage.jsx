@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import Layout from '../components/Layout';
@@ -76,6 +76,7 @@ export default function CollegeProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [activeListTab, setActiveListTab] = useState('departments');
+  const hasDataRef = useRef(false);
 
   const fetchProfile = useCallback(
     async ({ silent = false, force = false } = {}) => {
@@ -85,12 +86,13 @@ export default function CollegeProfilePage() {
         return;
       }
       if (!silent) {
-        setLoading(true);
+        if (!hasDataRef.current) setLoading(true);
         setError('');
       }
       try {
         const result = await api.getCollegeById(targetCollegeId, { refresh: force });
         setData(result);
+        hasDataRef.current = true;
         if (silent) setError('');
       } catch (err) {
         if (!silent) {
@@ -106,6 +108,9 @@ export default function CollegeProfilePage() {
   );
 
   useEffect(() => {
+    hasDataRef.current = false;
+    setData(null);
+    setLoading(true);
     fetchProfile();
   }, [fetchProfile]);
 
@@ -117,12 +122,6 @@ export default function CollegeProfilePage() {
   const totalStudents =
     rankInfo?.totalStudents > 0 ? rankInfo.totalStudents : studentsRegistered;
 
-  const teamCount = rankInfo?.teamCount ?? rankInfo?.totalTeams ?? 0;
-  const individualCount = rankInfo?.individualCount ?? 0;
-  const teamStudentsCount =
-    rankInfo?.teamStudentsCount ??
-    Math.max((rankInfo?.totalRegistrations ?? studentsRegistered) - individualCount, 0);
-
   const byStatusList = data?.analytics?.byStatus || [];
   const derivedStatus = computeStatusSummaryFallback(byStatusList, rankInfo);
   const apiStatus = data?.statusSummary;
@@ -132,9 +131,19 @@ export default function CollegeProfilePage() {
     apiStatus.completed + apiStatus.pending === apiStatus.overall;
   const statusSummary = hasValidApiStatus ? apiStatus : derivedStatus;
 
+  const tally = data?.tallySummary || {
+    totalRegistrations: totalStudents,
+    completedRegistrations: statusSummary.completed,
+    pendingRegistrations: statusSummary.pending,
+    totalStudents
+  };
+
   const departments = data?.analytics?.byDepartment || [];
   const events = data?.analytics?.byEvent || [];
   const visibleItems = activeListTab === 'events' ? events : departments;
+  const studentDetailsPath = isAdminRole
+    ? `/colleges/${encodeURIComponent(targetCollegeId)}/students`
+    : '/college-profile/students';
 
   return (
     <Layout
@@ -156,29 +165,32 @@ export default function CollegeProfilePage() {
         </div>
       )}
 
-      {!loading && !error && college && rankInfo && (
+      {!loading && college && rankInfo && (
         <>
           <section className="kpi-grid">
             <div className="kpi-card" style={{ cursor: 'default' }}>
               <div className="kpi-label">Overall Competition Rank</div>
               <div className="kpi-value">
-                #{rankInfo.rank} of {rankInfo.totalParticipatingColleges}
+                {rankInfo.rank} of {rankInfo.totalParticipatingColleges}
               </div>
             </div>
-            <div className="kpi-card" style={{ cursor: 'default' }}>
+            <Link
+              className="kpi-card kpi-clickable"
+              to={studentDetailsPath}
+              aria-label={`Show student details for ${tally.totalStudents} students`}
+              style={{ color: 'inherit', textDecoration: 'none' }}
+            >
               <div className="kpi-label">Total Students</div>
-              <div className="kpi-value">{totalStudents}</div>
-              <div className="kpi-meta">{studentsRegistered} students registered</div>
+              <div className="kpi-value">{tally.totalStudents}</div>
+              <div className="kpi-meta">Click to view student details</div>
+            </Link>
+            <div className="kpi-card" style={{ cursor: 'default' }}>
+              <div className="kpi-label">Completed Registrations</div>
+              <div className="kpi-value">{tally.completedRegistrations}</div>
             </div>
             <div className="kpi-card" style={{ cursor: 'default' }}>
-              <div className="kpi-label">Teams</div>
-              <div className="kpi-value">{teamCount}</div>
-              <div className="kpi-meta">{teamStudentsCount} total students in teams</div>
-            </div>
-            <div className="kpi-card" style={{ cursor: 'default' }}>
-              <div className="kpi-label">Individuals</div>
-              <div className="kpi-value">{individualCount}</div>
-              <div className="kpi-meta">Solo registrations</div>
+              <div className="kpi-label">Pending</div>
+              <div className="kpi-value">{tally.pendingRegistrations}</div>
             </div>
           </section>
 
@@ -267,70 +279,7 @@ export default function CollegeProfilePage() {
             </div>
           </section>
 
-          <section className="analytics-grid" style={{ marginBottom: 0 }}>
-            <div className="card status-overview-card">
-              <div className="card-header">
-                <div>
-                  <h2 className="card-title">Registration Overview</h2>
-                  <p className="card-subtitle">
-                    Registrations, pending, and completed counts for this institution
-                  </p>
-                </div>
-              </div>
-
-              <div className="status-summary-grid">
-                <div className="status-summary-card status-summary-completed">
-                  <div className="status-summary-top">
-                    <span className="status-summary-badge">
-                      <span className="status-summary-dot" aria-hidden="true" />
-                      Completed
-                    </span>
-                  </div>
-                  <div className="status-summary-value">{statusSummary.completed}</div>
-                  <div className="status-summary-sub">Confirmed &amp; shortlisted</div>
-                </div>
-
-                <div className="status-summary-card status-summary-pending">
-                  <div className="status-summary-top">
-                    <span className="status-summary-badge">
-                      <span className="status-summary-dot" aria-hidden="true" />
-                      Pending
-                    </span>
-                  </div>
-                  <div className="status-summary-value">{statusSummary.pending}</div>
-                  <div className="status-summary-sub">Verification &amp; waitlisted</div>
-                </div>
-
-                <div className="status-summary-card status-summary-overall">
-                  <div className="status-summary-top">
-                    <span className="status-summary-badge">
-                      <span className="status-summary-dot" aria-hidden="true" />
-                      Registrations
-                    </span>
-                  </div>
-                  <div className="status-summary-value">{statusSummary.overall}</div>
-                  <div className="status-summary-sub">Total registrations</div>
-                </div>
-              </div>
-
-              <div className="status-overview-insights">
-                <div className="status-split-grid">
-                  <div className="status-split-item">
-                    <span className="status-split-label">Team Participation</span>
-                    <strong className="status-split-value">
-                      {teamStudentsCount} students ({teamCount} teams)
-                    </strong>
-                  </div>
-                  <div className="status-split-item">
-                    <span className="status-split-label">Individual Entries</span>
-                    <strong className="status-split-value">
-                      {individualCount} solo registrations
-                    </strong>
-                  </div>
-                </div>
-              </div>
-            </div>
-
+          <section className="analytics-grid" style={{ gridTemplateColumns: '1fr', marginBottom: 0 }}>
             <div className="card">
               <div className="card-header">
                 <h2 className="card-title">
@@ -375,6 +324,7 @@ export default function CollegeProfilePage() {
               )}
             </div>
           </section>
+
         </>
       )}
     </Layout>

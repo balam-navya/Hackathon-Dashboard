@@ -55,9 +55,9 @@ async function exportLeaderboard(req, res, next) {
       'College Name',
       'Code',
       'Location',
-      'Registrations',
-      'Pending',
-      'Completed'
+      'Total Registrations',
+      'Completed Registrations',
+      'Pending'
     ];
 
     const rows = items.map((item) => {
@@ -71,8 +71,8 @@ async function exportLeaderboard(req, res, next) {
         item.code,
         item.district || (item.city && item.city !== '—' ? `${item.city}, ${item.state}` : 'Unknown'),
         submittedRegs,
-        pendingCount,
-        verifiedCount
+        verifiedCount,
+        pendingCount
       ];
     });
 
@@ -91,7 +91,7 @@ async function exportLeaderboard(req, res, next) {
       'Institutional Rank Table',
       headers,
       rows,
-      [8, 46, 12, 28, 20, 12, 18, 18]
+      [8, 46, 12, 28, 22, 24, 12]
     );
     res.setHeader(
       'Content-Type',

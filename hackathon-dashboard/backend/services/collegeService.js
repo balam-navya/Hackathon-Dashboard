@@ -63,6 +63,127 @@ async function getCollegeById({ user, collegeId }) {
       designation: u.designation
     }));
 
+  const sortedRegs = [...collegeRegs].sort((a, b) => {
+    const aDone = rankingService.isStrictCompletedRegistration(a) ? 1 : 0;
+    const bDone = rankingService.isStrictCompletedRegistration(b) ? 1 : 0;
+    if (bDone !== aDone) return bDone - aDone;
+    return new Date(b.registeredAt) - new Date(a.registeredAt);
+  });
+
+  const teams = [];
+  const individuals = [];
+  let completedTeamCount = 0;
+  let pendingTeamCount = 0;
+  let completedTeamStudents = 0;
+  let pendingTeamStudents = 0;
+  let completedIndividualCount = 0;
+  let pendingIndividualCount = 0;
+
+  for (const reg of sortedRegs) {
+    const student = studentMap.get(reg.studentId);
+    const isCompleted = rankingService.isStrictCompletedRegistration(reg);
+    const statusLabel = isCompleted ? 'Completed' : 'Pending';
+    const studentCount = Math.max(1, Number(reg.teamMemberCount) || 1);
+
+    if (reg.participationType === 'Team') {
+      if (isCompleted) {
+        completedTeamCount += 1;
+        completedTeamStudents += studentCount;
+      } else {
+        pendingTeamCount += 1;
+        pendingTeamStudents += studentCount;
+      }
+      const leaderInfo = {
+        name: reg.leader?.name || (student ? student.fullName : '') || reg.teamName || 'Team Leader',
+        email: reg.leader?.email || (student ? student.email : '') || '',
+        phone: reg.leader?.phone || (student ? student.phone : '') || '',
+        rollNumber: reg.leader?.rollNumber || '',
+        branch: reg.leader?.branch || reg.department || '',
+        currentYear: reg.leader?.currentYear || (student ? student.yearOfStudy : '') || '',
+        college: reg.leader?.college || reg.rawCollegeName || college.name,
+        participantId: reg.leader?.participantId || reg.participantId || ''
+      };
+      const rawMembers = Array.isArray(reg.teamMembers) ? reg.teamMembers : [];
+      const teamMembers = rawMembers.map((m) => ({
+        name: m.name || 'Team Member',
+        email: m.email || '',
+        phone: m.phone || '',
+        rollNumber: m.rollNumber || '',
+        branch: m.branch || reg.department || '',
+        currentYear: m.currentYear || '',
+        college: m.college || leaderInfo.college || college.name,
+        participantId: m.participantId || ''
+      }));
+      teams.push({
+        registrationId: reg.registrationId,
+        teamId: reg.teamId || reg.registrationId,
+        teamName: reg.teamName || 'Team',
+        status: statusLabel,
+        rawStatus: reg.status,
+        paymentStatus: reg.paymentStatus || '',
+        isCompleted,
+        studentCount,
+        department: reg.department,
+        event: reg.event,
+        projectSelected: reg.projectSelected || reg.event || '',
+        taskSelected: reg.taskSelected || '',
+        registeredAt: reg.registeredAt,
+        leader: leaderInfo,
+        teamMembers
+      });
+    } else {
+      if (isCompleted) {
+        completedIndividualCount += 1;
+      } else {
+        pendingIndividualCount += 1;
+      }
+      individuals.push({
+        registrationId: reg.registrationId,
+        studentId: reg.studentId,
+        participantId: reg.participantId || reg.leader?.participantId || '',
+        fullName: reg.leader?.name || (student ? student.fullName : 'Student'),
+        email: reg.leader?.email || (student ? student.email : '') || '',
+        phone: reg.leader?.phone || (student ? student.phone : '') || '',
+        rollNumber: reg.leader?.rollNumber || '',
+        branch: reg.leader?.branch || reg.department || '',
+        currentYear: reg.leader?.currentYear || (student ? student.yearOfStudy : '') || '',
+        college: reg.leader?.college || reg.rawCollegeName || college.name,
+        department: reg.department,
+        event: reg.event,
+        projectSelected: reg.projectSelected || reg.event || '',
+        taskSelected: reg.taskSelected || '',
+        status: statusLabel,
+        rawStatus: reg.status,
+        paymentStatus: reg.paymentStatus || '',
+        isCompleted,
+        registeredAt: reg.registeredAt
+      });
+    }
+  }
+
+  const totalTeams = teams.length;
+  const totalTeamStudents = completedTeamStudents + pendingTeamStudents;
+  const totalIndividuals = individuals.length;
+  const completedRegistrations = completedTeamStudents + completedIndividualCount;
+  const pendingRegistrations = pendingTeamStudents + pendingIndividualCount;
+  const totalRegistrations = completedRegistrations + pendingRegistrations;
+
+  const tallySummary = {
+    totalRegistrations,
+    completedRegistrations,
+    pendingRegistrations,
+    totalTeams,
+    completedTeams: completedTeamCount,
+    pendingTeams: pendingTeamCount,
+    totalTeamStudents,
+    completedTeamStudents,
+    pendingTeamStudents,
+    totalIndividuals,
+    completedIndividuals: completedIndividualCount,
+    pendingIndividuals: pendingIndividualCount,
+    totalStudents: totalTeamStudents + totalIndividuals
+  };
+
   const recentRegistrations = [...collegeRegs]
     .sort((a, b) => new Date(b.registeredAt) - new Date(a.registeredAt))
     .slice(0, 10)
@@ -71,8 +192,8 @@ async function getCollegeById({ user, collegeId }) {
       return {
         studentId: reg.studentId,
         registrationId: reg.registrationId,
-        fullName: student ? student.fullName : 'Unknown',
-        email: student ? student.email : '',
+        fullName: reg.leader?.name || (student ? student.fullName : 'Unknown'),
+        email: reg.leader?.email || (student ? student.email : ''),
         department: reg.department,
         event: reg.event,
         teamName: reg.teamName,
@@ -86,12 +207,24 @@ async function getCollegeById({ user, collegeId }) {
     rankInfo: rankInfo
       ? {
           ...rankInfo,
+          submittedRegistrations: strictRankInfo?.submittedRegistrations ?? tallySummary.totalRegistrations,
+          completedCount: strictRankInfo?.completedCount ?? tallySummary.completedRegistrations,
+          pendingTotal: strictRankInfo?.pendingTotal ?? tallySummary.pendingRegistrations,
+          overallTeamCount: strictRankInfo?.overallTeamCount ?? tallySummary.totalTeams,
+          overallTeamStudentsCount:
+            strictRankInfo?.overallTeamStudentsCount ?? tallySummary.totalTeamStudents,
+          overallIndividualCount:
+            strictRankInfo?.overallIndividualCount ?? tallySummary.totalIndividuals,
+          exactStudentsCount: strictRankInfo?.exactStudentsCount ?? tallySummary.totalStudents,
           rank: strictRankInfo ? strictRankInfo.rank : rankInfo.rank,
           totalParticipatingColleges: strictRankings.length
         }
       : null,
     representatives,
     statusSummary: analyticsService.buildStatusSummary(collegeRegs),
+    tallySummary,
+    teams,
+    individuals,
     analytics: {
       byStatus: analyticsService.buildBreakdown(collegeRegs, 'status'),
       byDepartment: analyticsService.buildBreakdown(collegeRegs, 'department'),

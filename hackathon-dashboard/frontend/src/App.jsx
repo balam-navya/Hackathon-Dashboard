@@ -6,6 +6,7 @@ import RegisterPage from './pages/RegisterPage';
 import VerifyOtpPage from './pages/VerifyOtpPage';
 import DashboardPage from './pages/DashboardPage';
 import CollegeProfilePage from './pages/CollegeProfilePage';
+import CollegeStudentsPage from './pages/CollegeStudentsPage';
 import AdminMailsPage from './pages/AdminMailsPage';
 import SuperAdminUsersPage from './pages/SuperAdminUsersPage';
 
@@ -37,10 +38,26 @@ export default function App() {
         }
       />
       <Route
+        path="/college-profile/students"
+        element={
+          <ProtectedRoute>
+            <CollegeStudentsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/college-profile"
         element={
           <ProtectedRoute>
             <CollegeProfilePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/colleges/:id/students"
+        element={
+          <ProtectedRoute allowedRoles={['Admin', 'Super Admin']}>
+            <CollegeStudentsPage />
           </ProtectedRoute>
         }
       />

@@ -133,11 +133,45 @@ function normalizeCollegeNameKey(val) {
     .toLowerCase()
     .replace(/&/g, ' and ')
     .replace(/\baand\b/g, 'and')
-    .replace(/\bengg\b/g, 'engineering')
+    .replace(/\b(engg|enginnering|engneering|engineeering|eng)\b/g, 'engineering')
+    .replace(/\b(institue|insistute|institude|instutute|inst)\b/g, 'institute')
+    .replace(/\b(technolgy|thechnology|technolagy|tech)\b/g, 'technology')
+    .replace(/\b(univerisity|unibersity|univercity|univ)\b/g, 'university')
+    .replace(/\b(autonomus|antoumus|autonoumous|autonomous)\b/g, 'autonomous')
+    .replace(/\bchittor\b/g, 'chittoor')
+    .replace(/\b(dirstics|districs|distict|dist)\b/g, 'district')
     .replace(/[.,\-/_()]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
+
+function stripAutonomousQualifier(normKey) {
+  return String(normKey || '')
+    .replace(/\bautonomous\b/g, ' ')
+    .replace(/\ba\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const CONFLICTING_SUFFIX_TOKENS = new Set([
+  'degree',
+  'pg',
+  'mba',
+  'mca',
+  'pharmacy',
+  'pharmaceutical',
+  'bpharmacy',
+  'junior',
+  'polytechnic',
+  'arts',
+  'horticultural',
+  'agricultural',
+  'law',
+  'medical',
+  'dental',
+  'women',
+  'womens'
+]);
 
 function resolveCollegeId(rawCollegeRef, collegesLookup = [], fallback = '') {
   if (!rawCollegeRef) return fallback;
@@ -146,7 +180,9 @@ function resolveCollegeId(rawCollegeRef, collegesLookup = [], fallback = '') {
   }
   const refLower = String(rawCollegeRef).toLowerCase();
   const refKey = normalizeCollegeNameKey(rawCollegeRef);
-  const matched = collegesLookup.find(
+  const refBase = stripAutonomousQualifier(refKey);
+
+  const exactMatch = collegesLookup.find(
     (c) =>
       c.id.toLowerCase() === refLower ||
       (Array.isArray(c.aliasIds) && c.aliasIds.some((aid) => aid.toLowerCase() === refLower)) ||
@@ -159,7 +195,40 @@ function resolveCollegeId(rawCollegeRef, collegesLookup = [], fallback = '') {
           (Array.isArray(c.aliases) &&
             c.aliases.some((alias) => normalizeCollegeNameKey(alias) === refKey))))
   );
-  return matched ? matched.id : rawCollegeRef;
+  if (exactMatch) {
+    return exactMatch.id;
+  }
+
+  // Fallback: match starting college name when students append "(Autonomous)", district/city, or minor typos
+  if (refBase && refBase.length >= 15) {
+    let bestCollege = null;
+    let bestKeyLen = 0;
+
+    for (const c of collegesLookup) {
+      const candidateNames = [c.name, c.shortName, ...(Array.isArray(c.aliases) ? c.aliases : [])];
+      for (const cand of candidateNames) {
+        const candBase = stripAutonomousQualifier(normalizeCollegeNameKey(cand));
+        if (!candBase || candBase.length < 15) continue;
+        if (candBase === refBase || refBase.startsWith(`${candBase} `)) {
+          const suffix = refBase.slice(candBase.length).trim();
+          const suffixTokens = suffix ? suffix.split(' ') : [];
+          const hasConflictingType = suffixTokens.some(
+            (tok) => CONFLICTING_SUFFIX_TOKENS.has(tok) && !candBase.split(' ').includes(tok)
+          );
+          if (!hasConflictingType && candBase.length > bestKeyLen) {
+            bestCollege = c;
+            bestKeyLen = candBase.length;
+          }
+        }
+      }
+    }
+
+    if (bestCollege) {
+      return bestCollege.id;
+    }
+  }
+
+  return rawCollegeRef;
 }
 
 function normalizeUserDoc(doc, collegesLookup = []) {
@@ -382,6 +451,100 @@ function normalizeRegistrationDoc(doc, collegesLookup = []) {
         ? registrationCompleted && completedPaymentStatuses.has(paymentStatus)
         : completedStatuses.has(statusLower);
 
+function computeTeamMemberCount(doc, isIndividual) {
+  if (isIndividual) return 1;
+  const explicitTotal = Number(pickFirst(doc, ['total_members', 'totalMembers'], 0));
+  if (Number.isFinite(explicitTotal) && explicitTotal > 0) {
+    return explicitTotal;
+  }
+  const members = Array.isArray(doc?.team_members)
+    ? doc.team_members.filter((m) => m && typeof m === 'object')
+    : [];
+  if (members.length > 0) {
+    const hasLeader =
+      Boolean(doc?.leader && typeof doc.leader === 'object') ||
+      Boolean(doc?.fullName || doc?.email);
+    const leaderEmail = String(doc?.leader?.email || doc?.email || '').trim().toLowerCase();
+    const leaderName = String(doc?.leader?.name || doc?.leader?.fullName || doc?.fullName || '')
+      .trim()
+      .toLowerCase();
+    let nonLeaderMembers = 0;
+    for (const m of members) {
+      const mEmail = String(m.email || '').trim().toLowerCase();
+      const mName = String(m.name || m.fullName || '').trim().toLowerCase();
+      const matchesLeader =
+        (leaderEmail && mEmail && leaderEmail === mEmail) ||
+        (!mEmail && leaderName && mName && leaderName === mName);
+      if (!matchesLeader) nonLeaderMembers += 1;
+    }
+    return Math.max((hasLeader ? 1 : 0) + nonLeaderMembers, 1);
+  }
+  return 1;
+}
+
+function normalizeMemberEntry(src = {}, fallbackDoc = null) {
+  return {
+    name: String(
+      pickFirst(src, ['fullName', 'studentName', 'participantName', 'name'], '') ||
+        (fallbackDoc ? pickFirst(fallbackDoc, ['fullName', 'studentName', 'name'], '') : '')
+    ).trim(),
+    email: String(
+      pickFirst(src, ['email', 'studentEmail', 'mail'], '') ||
+        (fallbackDoc ? pickFirst(fallbackDoc, ['email', 'studentEmail', 'mail'], '') : '')
+    )
+      .trim()
+      .toLowerCase(),
+    phone: String(
+      pickFirst(src, ['mobile', 'phone', 'contactPhone'], '') ||
+        (fallbackDoc ? pickFirst(fallbackDoc, ['mobile', 'phone', 'contactPhone'], '') : '')
+    ).trim(),
+    rollNumber: String(
+      pickFirst(src, ['rollNumber', 'rollNo', 'usn'], '') ||
+        (fallbackDoc ? pickFirst(fallbackDoc, ['rollNumber', 'rollNo', 'usn'], '') : '')
+    ).trim(),
+    branch: String(
+      pickFirst(src, ['branch', 'department', 'stream'], '') ||
+        (fallbackDoc ? pickFirst(fallbackDoc, ['branch', 'department', 'stream'], '') : '')
+    ).trim(),
+    currentYear: String(
+      pickFirst(src, ['currentYear', 'yearOfStudy', 'year'], '') ||
+        (fallbackDoc ? pickFirst(fallbackDoc, ['currentYear', 'yearOfStudy', 'year'], '') : '')
+    ).trim(),
+    city: String(
+      pickFirst(src, ['city', 'location'], '') ||
+        (fallbackDoc ? pickFirst(fallbackDoc, ['city', 'location'], '') : '')
+    ).trim(),
+    college: String(
+      pickFirst(src, ['collegeName', 'college'], '') ||
+        (fallbackDoc ? pickFirst(fallbackDoc, ['collegeName', 'college'], '') : '')
+    ).trim(),
+    participantId: String(
+      pickFirst(src, ['participant_id', 'participantId'], '') ||
+        (fallbackDoc ? pickFirst(fallbackDoc, ['participant_id', 'participantId'], '') : '')
+    ).trim()
+  };
+}
+
+function extractTeamAndParticipantDetails(doc, isIndividual) {
+  const leaderObj = doc?.leader && typeof doc.leader === 'object' ? doc.leader : {};
+  const leader = normalizeMemberEntry(leaderObj, doc);
+  const rawMembers = Array.isArray(doc?.team_members)
+    ? doc.team_members.filter((m) => m && typeof m === 'object')
+    : [];
+  const teamMembers = isIndividual ? [] : rawMembers.map((m) => normalizeMemberEntry(m));
+  return {
+    participantId: String(pickFirst(doc, ['participant_id', 'participantId'], leader.participantId || '')).trim(),
+    leader,
+    teamMembers,
+    rawCollegeName: String(rawMembers.length >= 0 ? pickFirst(doc, ['collegeName', 'college'], leader.college || '') : '').trim(),
+    projectSelected: String(pickFirst(doc, ['project_selected', 'projectSelected'], '') || doc?.assigned_challenge?.title || '').trim(),
+    taskSelected: String(pickFirst(doc, ['task_selected', 'taskSelected'], '')).trim()
+  };
+}
+
+  const teamMemberCount = computeTeamMemberCount(doc, individual);
+  const details = extractTeamAndParticipantDetails(doc, individual);
+
   return {
     registrationId: regId,
     parentRegistrationId,
@@ -392,13 +555,20 @@ function normalizeRegistrationDoc(doc, collegesLookup = []) {
       ? rawTeamName || 'Individual'
       : rawTeamName || doc?.fullName || rawTeamId || 'Team',
     participationType: individual ? 'Individual' : 'Team',
+    teamMemberCount,
     department: rawDept,
     event: resolvedEvent,
     status: resolvedStatus,
     paymentStatus,
     registrationCompleted,
     isStrictCompleted,
-    registeredAt: isoDate
+    registeredAt: isoDate,
+    participantId: details.participantId,
+    leader: details.leader,
+    teamMembers: details.teamMembers,
+    rawCollegeName: details.rawCollegeName,
+    projectSelected: details.projectSelected,
+    taskSelected: details.taskSelected
   };
 }
 

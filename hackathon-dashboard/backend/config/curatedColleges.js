@@ -94,7 +94,9 @@ const RAW_CURATED_COLLEGES = [
     tpoName: 'G S Srinivas Murthy',
     contactPhone: '9177650018',
     tpoEmails: ['placements@pscmr.ac.in'],
-    aliases: []
+    aliases: [
+      'Potti Sreeramulu Chalavadhi Mallikarjuna Rao College of Engineering and Technology'
+    ]
   },
   {
     id: 'CUR-007',

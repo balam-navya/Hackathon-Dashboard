@@ -204,6 +204,9 @@ export default function Layout({
     if (item.to === '/dashboard' && location.pathname.startsWith('/colleges/')) {
       return true;
     }
+    if (item.to === '/college-profile' && location.pathname.startsWith('/college-profile/')) {
+      return true;
+    }
     return location.pathname === item.to;
   }
 

@@ -43,12 +43,44 @@ export const SORT_PRESETS = [
     sortOrder: 'asc'
   },
   {
+    key: 'rank:desc',
+    label: 'Rank (Bottom First)',
+    shortLabel: 'Rank',
+    direction: 'Bottom First',
+    sortBy: 'rank',
+    sortOrder: 'desc'
+  },
+  {
     key: 'submittedRegistrations:desc',
-    label: 'Registrations (High to Low)',
-    shortLabel: 'Registrations',
+    label: 'Total Registrations (High to Low)',
+    shortLabel: 'Total Registrations',
     direction: 'High → Low',
     sortBy: 'submittedRegistrations',
     sortOrder: 'desc'
+  },
+  {
+    key: 'submittedRegistrations:asc',
+    label: 'Total Registrations (Low to High)',
+    shortLabel: 'Total Registrations',
+    direction: 'Low → High',
+    sortBy: 'submittedRegistrations',
+    sortOrder: 'asc'
+  },
+  {
+    key: 'totalRegistrations:desc',
+    label: 'Completed Registrations (High to Low)',
+    shortLabel: 'Completed Registrations',
+    direction: 'High → Low',
+    sortBy: 'totalRegistrations',
+    sortOrder: 'desc'
+  },
+  {
+    key: 'totalRegistrations:asc',
+    label: 'Completed Registrations (Low to High)',
+    shortLabel: 'Completed Registrations',
+    direction: 'Low → High',
+    sortBy: 'totalRegistrations',
+    sortOrder: 'asc'
   },
   {
     key: 'pendingTotal:desc',
@@ -59,19 +91,11 @@ export const SORT_PRESETS = [
     sortOrder: 'desc'
   },
   {
-    key: 'totalRegistrations:desc',
-    label: 'Completed (High to Low)',
-    shortLabel: 'Completed',
-    direction: 'High → Low',
-    sortBy: 'totalRegistrations',
-    sortOrder: 'desc'
-  },
-  {
-    key: 'totalRegistrations:asc',
-    label: 'Completed (Low to High)',
-    shortLabel: 'Completed',
+    key: 'pendingTotal:asc',
+    label: 'Pending (Low to High)',
+    shortLabel: 'Pending',
     direction: 'Low → High',
-    sortBy: 'totalRegistrations',
+    sortBy: 'pendingTotal',
     sortOrder: 'asc'
   },
   {
@@ -81,6 +105,14 @@ export const SORT_PRESETS = [
     direction: 'A → Z',
     sortBy: 'collegeName',
     sortOrder: 'asc'
+  },
+  {
+    key: 'collegeName:desc',
+    label: 'College Name (Z to A)',
+    shortLabel: 'College Name',
+    direction: 'Z → A',
+    sortBy: 'collegeName',
+    sortOrder: 'desc'
   }
 ];
 

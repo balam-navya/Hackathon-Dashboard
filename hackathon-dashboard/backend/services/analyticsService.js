@@ -11,16 +11,17 @@ function buildStatusSummary(registrations) {
   let pending = 0;
 
   for (const reg of registrations) {
+    const weight = Math.max(1, Number(reg.teamMemberCount) || 1);
     const raw = String(reg.status || '').trim().toLowerCase();
-    if (raw === 'confirmed') confirmed += 1;
-    else if (raw === 'shortlisted') shortlisted += 1;
-    else if (raw === 'pending verification' || raw === 'pending') pendingVerification += 1;
-    else if (raw === 'waitlisted') waitlisted += 1;
+    if (raw === 'confirmed') confirmed += weight;
+    else if (raw === 'shortlisted') shortlisted += weight;
+    else if (raw === 'pending verification' || raw === 'pending') pendingVerification += weight;
+    else if (raw === 'waitlisted') waitlisted += weight;
 
     if (rankingService.isStrictCompletedRegistration(reg)) {
-      completed += 1;
+      completed += weight;
     } else {
-      pending += 1;
+      pending += weight;
     }
   }
 
@@ -95,8 +96,15 @@ async function getCollegeDashboardSummary(collegeId, scopeOrUser = null) {
   const uniqueTeams = new Set();
   const multiTeams = new Set();
   const individuals = new Set();
+  let teamDocsCount = 0;
+  let individualDocsCount = 0;
   let teamStudentsCount = 0;
   for (const r of collegeRegs) {
+    if (r.participationType === 'Team') {
+      teamDocsCount += 1;
+    } else {
+      individualDocsCount += 1;
+    }
     const unitKey = rankingService.getValidTeamId(r);
     if (!unitKey) continue;
     uniqueTeams.add(unitKey);
@@ -104,9 +112,10 @@ async function getCollegeDashboardSummary(collegeId, scopeOrUser = null) {
       individuals.add(unitKey);
     } else {
       multiTeams.add(unitKey);
-      teamStudentsCount += 1;
+      teamStudentsCount += Math.max(1, Number(r.teamMemberCount) || 1);
     }
   }
+  const exactStudentsCount = teamStudentsCount + individualDocsCount;
 
   const recentRegistrations = [...collegeRegs]
     .sort((a, b) => new Date(b.registeredAt) - new Date(a.registeredAt))
@@ -127,17 +136,21 @@ async function getCollegeDashboardSummary(collegeId, scopeOrUser = null) {
     });
 
   const statusSummary = buildStatusSummary(collegeRegs);
+  const totalStudentRegistrations = statusSummary.completed + statusSummary.pending;
   const completionRate =
-    collegeRegs.length > 0
-      ? Number(((statusSummary.completed / collegeRegs.length) * 100).toFixed(1))
+    totalStudentRegistrations > 0
+      ? Number(((statusSummary.completed / totalStudentRegistrations) * 100).toFixed(1))
       : 0;
 
   return {
     overview: {
-      totalRegistrations: collegeRegs.length,
+      totalRegistrations: totalStudentRegistrations,
       teamCount: multiTeams.size,
+      exactTeamCount: teamDocsCount,
       teamStudentsCount,
       individualCount: individuals.size,
+      exactIndividualCount: individualDocsCount,
+      exactStudentsCount,
       totalTeams: uniqueTeams.size,
       completedCount: statusSummary.completed,
       pendingCount: statusSummary.pending,
@@ -158,10 +171,13 @@ async function getCollegeDashboardSummary(collegeId, scopeOrUser = null) {
       rank: strictEntry ? strictEntry.rank : rankEntry ? rankEntry.rank : null,
       totalStudents: rankEntry ? rankEntry.totalStudents : collegeStudents.length,
       studentsRegistered: rankEntry ? rankEntry.studentsRegistered : collegeRegs.length,
-      totalRegistrations: collegeRegs.length,
+      totalRegistrations: totalStudentRegistrations,
       teamCount: multiTeams.size,
+      exactTeamCount: teamDocsCount,
       teamStudentsCount,
       individualCount: individuals.size,
+      exactIndividualCount: individualDocsCount,
+      exactStudentsCount,
       totalTeams: uniqueTeams.size,
       completedCount: statusSummary.completed,
       pendingTotal: statusSummary.pending,
@@ -203,9 +219,10 @@ async function getAdminDashboardSummary(scopeOrUser = null) {
   const confirmedCount = statusSummary.confirmed;
   const completedCount = statusSummary.completed;
   const pendingCount = statusSummary.pending;
+  const totalStudentRegistrations = completedCount + pendingCount;
   const completionRate =
-    registrations.length > 0
-      ? Number(((completedCount / registrations.length) * 100).toFixed(1))
+    totalStudentRegistrations > 0
+      ? Number(((completedCount / totalStudentRegistrations) * 100).toFixed(1))
       : 0;
 
   const recentRegistrations = [...registrations]
@@ -217,8 +234,8 @@ async function getAdminDashboardSummary(scopeOrUser = null) {
       return {
         studentId: reg.studentId,
         registrationId: reg.registrationId,
-        fullName: student ? student.fullName : 'Unknown Student',
-        email: student ? student.email : '',
+        fullName: student ? student.fullName : reg.leader?.name || 'Unknown Student',
+        email: student ? student.email : reg.leader?.email || '',
         collegeId: reg.collegeId,
         collegeName: college ? college.name : reg.collegeId,
         collegeShortName: college ? college.shortName : reg.collegeId,
@@ -233,7 +250,7 @@ async function getAdminDashboardSummary(scopeOrUser = null) {
   return {
     overview: {
       totalStudents: students.length,
-      totalRegistrations: registrations.length,
+      totalRegistrations: totalStudentRegistrations,
       totalParticipatingColleges: colleges.length,
       teamCount,
       individualCount,
@@ -245,7 +262,7 @@ async function getAdminDashboardSummary(scopeOrUser = null) {
     },
     statusSummary,
     topThree,
-    leaderboardPreview: rankings.slice(0, 10),
+    leaderboardPreview: strictRankings.slice(0, 10),
     collegeWiseCounts: rankings,
     analytics: {
       byStatus: buildBreakdown(registrations, 'status'),

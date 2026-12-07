@@ -113,12 +113,15 @@ async function computeRankingsBundle(scopeOrUser = null) {
       teamIds: new Set(),
       multiTeamIds: new Set(),
       individualIds: new Set(),
+      teamDocsCount: 0,
+      individualDocsCount: 0,
       teamStudentsCount: 0,
       confirmedCount: 0,
       shortlistedCount: 0,
       pendingCount: 0,
       waitlistedCount: 0,
       strictCompletedCount: 0,
+      strictCompletedStudentsCount: 0,
       strictCompletedEntries: new Set(),
       strictStudentIds: new Set(),
       strictMultiTeamIds: new Set(),
@@ -144,13 +147,19 @@ async function computeRankingsBundle(scopeOrUser = null) {
     entry.totalRegistrations += 1;
     entry.studentIds.add(reg.studentId || reg.registrationId);
     const validTeamId = getValidTeamId(reg);
+    const memberWeight = Math.max(1, Number(reg.teamMemberCount) || 1);
+    if (reg.participationType === 'Team') {
+      entry.teamDocsCount += 1;
+    } else {
+      entry.individualDocsCount += 1;
+    }
     if (validTeamId) {
       entry.teamIds.add(validTeamId);
       if (validTeamId.startsWith('individual:')) {
         entry.individualIds.add(validTeamId);
       } else {
         entry.multiTeamIds.add(validTeamId);
-        entry.teamStudentsCount += 1;
+        entry.teamStudentsCount += memberWeight;
       }
     }
 
@@ -176,6 +185,7 @@ async function computeRankingsBundle(scopeOrUser = null) {
 
     if (isStrictCompletedRegistration(reg)) {
       entry.strictCompletedCount += 1;
+      entry.strictCompletedStudentsCount += memberWeight;
       entry.strictCompletedEntries.add(reg.parentRegistrationId || reg.registrationId);
       entry.strictStudentIds.add(reg.studentId || reg.registrationId);
       if (validTeamId) {
@@ -183,7 +193,7 @@ async function computeRankingsBundle(scopeOrUser = null) {
           entry.strictIndividualIds.add(validTeamId);
         } else {
           entry.strictMultiTeamIds.add(validTeamId);
-          entry.strictTeamStudentsCount += 1;
+          entry.strictTeamStudentsCount += memberWeight;
         }
       }
       if (!entry.strictLatestAt || reg.registeredAt > entry.strictLatestAt) {
@@ -230,8 +240,11 @@ async function computeRankingsBundle(scopeOrUser = null) {
       totalStudents,
       studentsRegistered,
       teamCount: entry.multiTeamIds.size,
+      teamDocsCount: entry.teamDocsCount,
       teamStudentsCount: entry.teamStudentsCount,
       individualCount: entry.individualIds.size,
+      individualDocsCount: entry.individualDocsCount,
+      exactStudentsCount: entry.teamStudentsCount + entry.individualDocsCount,
       totalTeams: entry.teamIds.size,
       registrationRate,
       completedCount,
@@ -243,6 +256,7 @@ async function computeRankingsBundle(scopeOrUser = null) {
       waitlistedCount: entry.waitlistedCount,
       latestRegistrationAt: entry.latestRegistrationAt,
       strictCompletedCount: strictCount,
+      strictCompletedStudentsCount: entry.strictCompletedStudentsCount,
       strictCompletedEntries: entry.strictCompletedEntries.size,
       strictStudentsRegistered: entry.strictStudentIds.size,
       strictTeamCount: entry.strictMultiTeamIds.size,
@@ -287,15 +301,21 @@ async function computeRankingsBundle(scopeOrUser = null) {
   }));
 
   const maxStrict = Math.max(
-    ...aggregatedBase.map((item) => item.strictCompletedCount || 0),
+    ...aggregatedBase.map((item) => item.strictCompletedStudentsCount || 0),
     1
   );
   const strictScored = aggregatedBase.map((item) => {
-    const strictCount = item.strictCompletedCount;
-    const strictRate = item.strictCompletionRate;
-    const volumeScore = strictCount > 0 ? (strictCount / maxStrict) * 70 : 0;
+    const strictStudentsCompleted = item.strictCompletedStudentsCount || 0;
+    const totalExactStudents = item.exactStudentsCount || 0;
+    const pendingStudents = Math.max(0, totalExactStudents - strictStudentsCompleted);
+    const strictRate =
+      totalExactStudents > 0
+        ? Number(((strictStudentsCompleted / totalExactStudents) * 100).toFixed(1))
+        : 0;
+    const volumeScore =
+      strictStudentsCompleted > 0 ? (strictStudentsCompleted / maxStrict) * 70 : 0;
     const performanceScore =
-      strictCount > 0 ? Number((volumeScore + strictRate * 0.3).toFixed(1)) : 0;
+      strictStudentsCompleted > 0 ? Number((volumeScore + strictRate * 0.3).toFixed(1)) : 0;
 
     return {
       collegeId: item.collegeId,
@@ -307,26 +327,32 @@ async function computeRankingsBundle(scopeOrUser = null) {
       state: item.state,
       type: item.type,
       logoUrl: item.logoUrl,
-      submittedRegistrations: item.totalRegistrations,
+      submittedRegistrations: totalExactStudents,
+      submittedRegistrationDocs: item.totalRegistrations,
       completedEntriesCount: item.strictCompletedEntries,
-      totalRegistrations: strictCount,
+      totalRegistrations: strictStudentsCompleted,
+      completedRegistrationDocs: item.strictCompletedCount,
       totalStudents: item.totalStudents,
       studentsRegistered: item.strictStudentsRegistered,
       teamCount: item.strictTeamCount,
       teamStudentsCount: item.strictTeamStudentsCount,
       individualCount: item.strictIndividualCount,
+      overallTeamCount: item.teamDocsCount,
+      overallTeamStudentsCount: item.teamStudentsCount,
+      overallIndividualCount: item.individualDocsCount,
+      exactStudentsCount: totalExactStudents,
       totalTeams: item.strictTeamCount + item.strictIndividualCount,
       registrationRate: item.registrationRate,
-      completedCount: strictCount,
-      pendingTotal: Math.max(0, item.totalRegistrations - strictCount),
+      completedCount: strictStudentsCompleted,
+      pendingTotal: pendingStudents,
       completionRate: strictRate,
-      confirmedCount: strictCount,
+      confirmedCount: strictStudentsCompleted,
       shortlistedCount: 0,
-      pendingCount: Math.max(0, item.totalRegistrations - strictCount),
+      pendingCount: pendingStudents,
       waitlistedCount: 0,
       latestRegistrationAt: item.strictLatestAt,
       performanceScore,
-      performanceTier: derivePerformanceTier(strictRate, strictCount)
+      performanceTier: derivePerformanceTier(strictRate, strictStudentsCompleted)
     };
   });
 
@@ -452,6 +478,21 @@ function filterAndSortRankings(
         break;
       case 'teamCount':
         cmp = a.teamCount - b.teamCount;
+        break;
+      case 'overallTeamCount':
+        cmp = (a.overallTeamCount ?? a.teamCount ?? 0) - (b.overallTeamCount ?? b.teamCount ?? 0);
+        break;
+      case 'overallTeamStudentsCount':
+      case 'teamStudentsCount':
+        cmp =
+          (a.overallTeamStudentsCount ?? a.teamStudentsCount ?? 0) -
+          (b.overallTeamStudentsCount ?? b.teamStudentsCount ?? 0);
+        break;
+      case 'overallIndividualCount':
+      case 'individualCount':
+        cmp =
+          (a.overallIndividualCount ?? a.individualCount ?? 0) -
+          (b.overallIndividualCount ?? b.individualCount ?? 0);
         break;
       case 'totalTeams':
         cmp = a.totalTeams - b.totalTeams;

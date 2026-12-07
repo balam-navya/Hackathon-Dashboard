@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -29,6 +29,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refreshTick, setRefreshTick] = useState(0);
+  const hasDataRef = useRef(false);
 
   const isAdminRole = user?.role === 'Admin' || user?.role === 'Super Admin';
   const isAdminOverview = isAdminRole && !requestedCollegeId;
@@ -37,23 +38,19 @@ export default function DashboardPage() {
     async ({ silent = false, force = false } = {}) => {
       if (!user) return;
       if (!silent) {
-        setLoading(true);
+        if (!hasDataRef.current) setLoading(true);
         setError('');
       }
       try {
-        const [summaryResult, lbResult] = await Promise.all([
-          isAdminOverview
-            ? api.getAdminSummary({ refresh: force })
-            : api.getDashboardSummary(requestedCollegeId, { refresh: force }),
-          api.getLeaderboard({
-            sortBy: 'rank',
-            sortOrder: 'asc',
-            page: 1,
-            limit: 10
-          })
-        ]);
+        const summaryResult = isAdminOverview
+          ? await api.getAdminSummary({ refresh: force })
+          : await api.getDashboardSummary(requestedCollegeId, { refresh: force });
+        const preview = isAdminOverview
+          ? summaryResult?.leaderboardPreview
+          : summaryResult?.leaderboard;
         setData(summaryResult);
-        setRankedPreview(lbResult?.items || summaryResult?.leaderboard || []);
+        setRankedPreview(Array.isArray(preview) ? preview : []);
+        hasDataRef.current = true;
         if (force) {
           setRefreshTick((prev) => prev + 1);
         }
@@ -73,6 +70,10 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (user) {
+      hasDataRef.current = false;
+      setData(null);
+      setRankedPreview([]);
+      setLoading(true);
       fetchSummary();
     }
   }, [user, fetchSummary]);
@@ -132,7 +133,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {!loading && !error && data && (
+      {!loading && data && (
         <div className="overview-showcase">
           {/* Top 3 Podium Cards */}
           <section className="podium-stage" aria-label="Top 3 Performing Colleges">
@@ -270,7 +271,7 @@ export default function DashboardPage() {
                 <div className="kpi-card kpi-tone-emerald" style={{ cursor: 'default' }}>
                   <div className="kpi-label">
                     <span className="kpi-dot" aria-hidden="true" />
-                    Completed
+                    Completed Registrations
                   </div>
                   <div className="kpi-value">{data.overview.completedCount ?? 0}</div>
                   <div className="kpi-meta">Payment success &amp; completed</div>

@@ -266,7 +266,7 @@ export default function CollegeLeaderboardSection({
                   </strong>
                 </div>
                 <div className="position-stat-pill">
-                  <span>Registrations</span>
+                  <span>Total Registrations</span>
                   <strong>{pos.submittedRegistrations ?? pos.totalRegistrations ?? 0}</strong>
                 </div>
                 <div className="position-stat-pill">
@@ -274,7 +274,7 @@ export default function CollegeLeaderboardSection({
                   <strong>{pos.pendingTotal ?? pos.pendingCount ?? 0}</strong>
                 </div>
                 <div className="position-stat-pill">
-                  <span>Completed</span>
+                  <span>Completed Registrations</span>
                   <strong>{pos.completedCount ?? pos.totalRegistrations ?? 0}</strong>
                 </div>
                 <div className="position-stat-pill">
@@ -377,7 +377,7 @@ export default function CollegeLeaderboardSection({
 
                   <div className="compare-metrics-grid">
                     <div className="compare-metric-cell">
-                      <span>Registrations</span>
+                      <span>Total Registrations</span>
                       <strong>{submitted}</strong>
                     </div>
                     <div className="compare-metric-cell">
@@ -385,7 +385,7 @@ export default function CollegeLeaderboardSection({
                       <strong>{pending}</strong>
                     </div>
                     <div className="compare-metric-cell">
-                      <span>Completed</span>
+                      <span>Completed Registrations</span>
                       <strong>{completed}</strong>
                     </div>
                   </div>
@@ -509,25 +509,25 @@ export default function CollegeLeaderboardSection({
                     <th className="col-code">Code</th>
                     <th className="col-district">Location</th>
                     <th
-                      className="sortable col-metric-sm"
-                      title="Total submitted student registrations for this institution"
+                      className="sortable col-metric"
+                      title="Total registered student count including all team members and individuals"
                       onClick={() => handleHeaderSort('submittedRegistrations')}
                     >
-                      {renderSortHeader('Registrations', 'submittedRegistrations')}
-                    </th>
-                    <th
-                      className="sortable col-metric-sm"
-                      title="Pending payment or verification registrations"
-                      onClick={() => handleHeaderSort('pendingTotal')}
-                    >
-                      {renderSortHeader('Pending', 'pendingTotal')}
+                      {renderSortHeader('Total Registrations', 'submittedRegistrations')}
                     </th>
                     <th
                       className="sortable col-metric"
-                      title="Counted only when payment_status is success and registrationCompleted is true"
+                      title="Completed student registrations count including all team members in completed teams"
                       onClick={() => handleHeaderSort('totalRegistrations')}
                     >
-                      {renderSortHeader('Completed', 'totalRegistrations')}
+                      {renderSortHeader('Completed Registrations', 'totalRegistrations')}
+                    </th>
+                    <th
+                      className="sortable col-metric-sm"
+                      title="Pending student registrations count including team members in pending teams"
+                      onClick={() => handleHeaderSort('pendingTotal')}
+                    >
+                      {renderSortHeader('Pending', 'pendingTotal')}
                     </th>
                     {isAdminRole && <th className="col-action">Action</th>}
                   </tr>
@@ -606,14 +606,14 @@ export default function CollegeLeaderboardSection({
                               {displayLocation}
                             </span>
                           </td>
-                          <td className="col-metric-sm">
+                          <td className="col-metric">
                             <strong>{submittedRegs}</strong>
-                          </td>
-                          <td className="col-metric-sm">
-                            <span>{pendingCount}</span>
                           </td>
                           <td className="col-metric">
                             <strong>{completedCount}</strong>
+                          </td>
+                          <td className="col-metric-sm">
+                            <span>{pendingCount}</span>
                           </td>
                           {isAdminRole && (
                             <td className="col-action" onClick={(e) => e.stopPropagation()}>

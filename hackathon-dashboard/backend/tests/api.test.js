@@ -1023,7 +1023,11 @@ test('Andhra Pradesh 29 districts, pending verification completionRate (0%), and
     assert.equal(csvRes.status, 200);
     assert.match(csvRes.headers.get('content-type') || '', /text\/csv/i);
     const csvText = await csvRes.text();
-    assert.ok(csvText.includes('Rank,College Name,Code,Location,Registrations,Pending,Completed'));
+    assert.ok(
+      csvText.includes(
+        'Rank,College Name,Code,Location,Total Registrations,Completed Registrations,Pending'
+      )
+    );
     assert.ok(csvText.includes('College One'));
     assert.ok(csvText.includes('College Two'));
 
@@ -2378,6 +2382,94 @@ test('CURATED_COLLEGES_ONLY restricts Admin & Super Admin strictly to curated co
       scopeOrUser: { role: 'Admin' }
     });
     assert.equal(keesaraLb.pagination.totalItems, 1);
+
+    // Student-typed typos + trailing "(Autonomous)" / district match starting curated college name, without matching Degree/Arts colleges
+    const { normalizeRegistrationDoc } = require('../config/mongoSchemaMap');
+    const vemuReg = normalizeRegistrationDoc(
+      { _id: 'V1', college: 'vemu institute of technology (antoumus(chittor dirstics', payment_status: 'pending' },
+      adminCols
+    );
+    const pscmrReg = normalizeRegistrationDoc(
+      { _id: 'P1', college: 'Potti Sreeramulu Chalavadhi Mallikarjuna Rao College of Engineering and Technology', payment_status: 'success', registrationCompleted: true },
+      adminCols
+    );
+    const kuppamDegReg = normalizeRegistrationDoc(
+      { _id: 'K1', college: 'Kuppam Degree College', payment_status: 'pending' },
+      adminCols
+    );
+    assert.ok(adminCols.some((c) => c.id === vemuReg.collegeId && /vemu/i.test(c.name)), 'VEMU typo + district variant should resolve to VEMU');
+    assert.ok(adminCols.some((c) => c.id === pscmrReg.collegeId && /pscmr/i.test(c.name)), 'PSCMR full name should resolve to PSCMR');
+    assert.ok(!adminCols.some((c) => c.id === kuppamDegReg.collegeId), 'Non-curated Kuppam Degree College must NOT resolve into curated colleges');
+
+    // Exact Teams, Team Members (leader not counted separately), and Individual counts on Rank Table
+    const teamWithLeaderAndMembers = normalizeRegistrationDoc(
+      {
+        _id: 'T-MEM-1',
+        college: 'MITS DEEMED TO UNIVERSITY',
+        participationMode: 'team',
+        team_name: 'TeamA',
+        leader: { name: 'Leader One', email: 'l1@mits.ac.in' },
+        team_members: [
+          { name: 'Member Two', email: 'm2@mits.ac.in' },
+          { name: 'Member Three', email: 'm3@mits.ac.in' },
+          { name: 'Member Four', email: 'm4@mits.ac.in' }
+        ]
+      },
+      adminCols
+    );
+    const teamExplicitTotal = normalizeRegistrationDoc(
+      {
+        _id: 'T-MEM-2',
+        college: 'MITS DEEMED TO UNIVERSITY',
+        participationMode: 'team',
+        team_name: 'TeamB',
+        total_members: 3,
+        leader: { name: 'Leader B', email: 'lb@mits.ac.in' },
+        team_members: [
+          { name: 'Member B2', email: 'mb2@mits.ac.in' },
+          { name: 'Member B3', email: 'mb3@mits.ac.in' }
+        ]
+      },
+      adminCols
+    );
+    assert.equal(teamWithLeaderAndMembers.participationType, 'Team');
+    assert.equal(teamWithLeaderAndMembers.teamMemberCount, 4);
+    assert.equal(teamExplicitTotal.participationType, 'Team');
+    assert.equal(teamExplicitTotal.teamMemberCount, 3);
+    assert.equal(vemuReg.participationType, 'Individual');
+    assert.equal(vemuReg.teamMemberCount, 1);
+
+    // Completed student count includes team members; Teams + Individual student counts tally to Total Registrations
+    const dupLb = await rankingServiceRef.getLeaderboard({ scopeOrUser: { role: 'Admin' } });
+    const lendiRow = dupLb.items.find((r) => /lendi/i.test(r.collegeName));
+    assert.ok(lendiRow);
+    assert.equal(
+      lendiRow.overallTeamStudentsCount + lendiRow.overallIndividualCount,
+      lendiRow.submittedRegistrations
+    );
+    assert.equal(
+      lendiRow.completedCount + lendiRow.pendingTotal,
+      lendiRow.submittedRegistrations
+    );
+    assert.equal(lendiRow.exactStudentsCount, lendiRow.submittedRegistrations);
+
+    // College profile API returns tallySummary + full team/leader/member & individual details
+    const collegeServiceRef = require('../services/collegeService');
+    const lendiProfile = await collegeServiceRef.getCollegeById({
+      user: { role: 'Admin' },
+      collegeId: lendiRow.collegeId
+    });
+    assert.ok(lendiProfile.tallySummary);
+    assert.equal(
+      lendiProfile.tallySummary.completedRegistrations + lendiProfile.tallySummary.pendingRegistrations,
+      lendiProfile.tallySummary.totalRegistrations
+    );
+    assert.equal(
+      lendiProfile.tallySummary.totalTeamStudents + lendiProfile.tallySummary.totalIndividuals,
+      lendiProfile.tallySummary.totalRegistrations
+    );
+    assert.ok(Array.isArray(lendiProfile.teams));
+    assert.ok(Array.isArray(lendiProfile.individuals));
   } finally {
     process.env.CURATED_COLLEGES_ONLY = prevCurated;
     db.getDb = originalGetDb;
