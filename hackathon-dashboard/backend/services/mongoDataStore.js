@@ -497,6 +497,46 @@ async function loadSnapshot(forceRefresh = false) {
     const rawDeletedColleges = deletedColsRes.docs;
     const deletedMatcher = buildDeletedCollegeMatcher(rawDeletedColleges);
 
+    const curatedCollegesOnly =
+      process.env.CURATED_COLLEGES_ONLY !== undefined
+        ? process.env.CURATED_COLLEGES_ONLY !== 'false'
+        : Boolean(config.mongo.curatedCollegesOnly);
+    const cluster2CollegesOnly =
+      process.env.CLUSTER2_COLLEGES_ONLY !== undefined
+        ? process.env.CLUSTER2_COLLEGES_ONLY !== 'false'
+        : Boolean(config.mongo.cluster2CollegesOnly);
+
+    const hasPendingOrCompletedSignal = (doc) => {
+      if (!doc || typeof doc !== 'object') return false;
+      if (typeof doc.registrationCompleted === 'boolean') return true;
+      const st = String(doc.status || doc.registrationStatus || '').trim().toLowerCase();
+      const ps = String(
+        doc.payment_status ||
+          doc.paymentStatus ||
+          (doc.payment && typeof doc.payment === 'object' ? doc.payment.status : '') ||
+          ''
+      )
+        .trim()
+        .toLowerCase();
+      const valid = new Set([
+        'pending',
+        'created',
+        'initiated',
+        'unpaid',
+        'incomplete',
+        'failed',
+        'waitlisted',
+        'pending verification',
+        'completed',
+        'confirmed',
+        'verified',
+        'approved',
+        'success',
+        'paid'
+      ]);
+      return valid.has(st) || valid.has(ps);
+    };
+
     let hasReadError = !dashUsersRes.ok || !customColsRes.ok || !deletedColsRes.ok;
     const perClusterResults = await Promise.all(
       externalDbs.map(async (extDb, idx) => {
@@ -509,6 +549,26 @@ async function loadSnapshot(forceRefresh = false) {
           return { clusterKey, colleges: [], students: [], users: [], registrations: [] };
         }
         const overrides = config.mongo.clusters[idx]?.collections || {};
+        // In curated production mode, cluster1 is strictly used for pending/completed registration counts only.
+        if (curatedCollegesOnly && clusterKey === 'cluster1') {
+          const regRes = await safeFindAll(
+            extDb,
+            overrides.registrations || config.mongo.registrationsCollection,
+            { 'payment.receipt': 0, password: 0 }
+          );
+          if (!regRes.ok) {
+            hasReadError = true;
+          }
+          const combinedRegs = regRes.docs.filter(hasPendingOrCompletedSignal);
+          return {
+            clusterKey,
+            colleges: [],
+            students: [],
+            users: [],
+            registrations: combinedRegs.map((doc) => ({ clusterKey, doc }))
+          };
+        }
+
         const [colRes, stuRes, userRes, adminRes, regRes, indRegRes, nodalRes] =
           await Promise.all([
             safeFindAll(extDb, overrides.colleges || config.mongo.collegesCollection),
@@ -547,7 +607,6 @@ async function loadSnapshot(forceRefresh = false) {
         const userDocs = userRes.docs;
         const adminDocs = adminRes.docs;
         const regDocs = regRes.docs;
-        const indRegDocs = indRegRes.docs;
         const nodalDocs = nodalRes.docs;
 
         const normalizedAdminDocs = adminDocs.map((doc) => ({
@@ -570,15 +629,6 @@ async function loadSnapshot(forceRefresh = false) {
         };
       })
     );
-
-    const curatedCollegesOnly =
-      process.env.CURATED_COLLEGES_ONLY !== undefined
-        ? process.env.CURATED_COLLEGES_ONLY !== 'false'
-        : Boolean(config.mongo.curatedCollegesOnly);
-    const cluster2CollegesOnly =
-      process.env.CLUSTER2_COLLEGES_ONLY !== undefined
-        ? process.env.CLUSTER2_COLLEGES_ONLY !== 'false'
-        : Boolean(config.mongo.cluster2CollegesOnly);
 
     const cluster2Result = perClusterResults.find((r) => r.clusterKey === 'cluster2');
     const rawStudentEntries = perClusterResults.flatMap((r) => r.students);
@@ -645,11 +695,10 @@ async function loadSnapshot(forceRefresh = false) {
       const rawCluster2Cols = buildCluster2CollegesOnly(cluster2Result?.colleges || []);
       const curatedColsAll = getCuratedColleges(rawCluster2Cols);
       const curatedView = buildScopedDataset(curatedColsAll, true);
-      const cluster2View = buildScopedDataset(rawCluster2Cols, false);
-      allColleges = [...curatedColsAll, ...rawCluster2Cols];
+      allColleges = curatedColsAll;
       views = {
         curated: curatedView,
-        cluster2: cluster2View
+        cluster2: curatedView
       };
     } else {
       const rawCollegeEntries = cluster2CollegesOnly

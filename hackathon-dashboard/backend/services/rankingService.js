@@ -34,17 +34,28 @@ function getValidTeamId(reg) {
   return `team:${teamId}`;
 }
 
+const COMPLETED_REGISTRATION_STATUSES = new Set([
+  'confirmed',
+  'completed',
+  'verified',
+  'approved'
+]);
+const COMPLETED_PAYMENT_STATUSES = new Set(['success', 'approved']);
+
 function isStrictCompletedRegistration(reg) {
   if (!reg) return false;
   if (typeof reg.isStrictCompleted === 'boolean') {
     return reg.isStrictCompleted;
   }
+  const statusLower = String(reg.status || '').trim().toLowerCase();
+  if (statusLower === 'approved') {
+    return reg.registrationCompleted !== false;
+  }
   const paymentStatus = String(reg.paymentStatus || '').trim().toLowerCase();
   if (typeof reg.registrationCompleted === 'boolean' || paymentStatus) {
-    return reg.registrationCompleted === true && paymentStatus === 'success';
+    return reg.registrationCompleted === true && COMPLETED_PAYMENT_STATUSES.has(paymentStatus);
   }
-  const statusLower = String(reg.status || '').trim().toLowerCase();
-  return statusLower === 'confirmed' || statusLower === 'completed' || statusLower === 'verified';
+  return COMPLETED_REGISTRATION_STATUSES.has(statusLower);
 }
 
 function derivePerformanceTier(completionRate, count) {

@@ -1,20 +1,20 @@
 # Hackathon College Registration Management Dashboard
 
-A full-stack institutional registration, ranking leaderboard, and role-governed user access portal built with **React (Vite + React Router + Chart.js)** on the frontend and **Node.js + Express + MongoDB Multi-Cluster** REST APIs on the backend.
+A full-stack institutional registration, ranking leaderboard, and role-governed user access portal built with **React (Vite + React Router)** on the frontend and **Node.js + Express + MongoDB Multi-Cluster** REST APIs on the backend.
 
 ---
 
 ## Role-Based Access Control (3 Roles Only)
 
-The portal supports **only three roles** across backend RBAC, invitation links, mail management, and frontend routing:
+The portal supports **only three roles** across backend RBAC, tokenized invitation links, mail management, and frontend routing:
 
-| Role | Scope | `.env` Allowlist Required | Access & Capabilities |
+| Role | Institutional View | `.env` Allowlist Required | Access & Capabilities |
 | :--- | :--- | :--- | :--- |
-| **`Super Admin`** | Portal-wide | Yes (`SUPER_ADMIN_EMAILS`) | Full portal access: Dashboard Overview, college drill-downs, **Mail Management** (`/admin/mails`), and **User Control** (`/super-admin/users` — inspect full user details including phone, edit accounts, reset 2FA QR, toggle website access, and permanently delete accounts). |
-| **`Admin`** | Portal-wide (`Admin` routes only) | Yes (`ADMIN_EMAILS`) | All-college Dashboard Overview & drill-downs, plus **Mail Management** (`/admin/mails` — search, add single mail with role/college, bulk `.xlsx`/`.csv` upload, multi-select delete, send tokenized invitations, activate/remove access). **Blocked (`403`) from `/super-admin/users`.** |
-| **`TPO`** | Single Assigned College Only | No | Invited or registered under one institution. Views Dashboard Overview, College Profile, and Students **strictly for their assigned `collegeId` (`403` on other colleges)**. **Blocked (`403`) from Admin & Super Admin portals.** |
+| **`Super Admin`** | Full `cluster2.colleges` dataset (e.g., all `317` colleges & all registrations) | Yes (`SUPER_ADMIN_EMAILS`) | Full portal access: Dashboard Overview, Rank Table & College Profile drill-downs, Rank Table college deletion, **Mail Management** (`/admin/mails` with `TPO`/`Admin`/`Super Admin` role assignment), and **User Control** (`/super-admin/users` — inspect full user details including phone, edit accounts, reset 2FA QR, toggle access, and permanently delete accounts). |
+| **`Admin`** | Curated **58-college** Excel institutional list (`curatedColleges.js`) with scoped registrations, pending, & completed counts | Yes (`ADMIN_EMAILS`) | Curated Dashboard Overview & College Profile drill-downs, Rank Table college deletion, and **Mail Management** (`/admin/mails` — `Sl.No`, search, add single mail for `TPO`/`Admin`, bulk `.xlsx`/`.csv` TPO sheet upload, multi-select delete, send tokenized invitations, activate/remove access). **Blocked (`403`) from `/super-admin/users`.** |
+| **`TPO`** | Assigned college's dataset (`curated` for curated Excel TPOs, `cluster2` otherwise) | No | Invited or registered under one institution. Sees **Your College Position** banner, Rank Table (`Compare`, `Rank`, `College Name`, `Code`, `Location`, `Registrations`, `Pending`, `Completed`), Side-by-Side Comparison (`Registrations`, `Pending`, `Completed`), and **College Profile** (`/college-profile`) **strictly for their assigned `collegeId` (`403` on other colleges)**. **Blocked (`403`) from Admin & Super Admin portals.** |
 
-> **Strict `.env` Admin Allowlist:** When `STRICT_ENV_ADMIN_ALLOWLIST=true` (or `SUPER_ADMIN_EMAILS` / `ADMIN_EMAILS` are configured in `backend/.env`), **only** those allowlisted email addresses can hold `Super Admin` or `Admin` roles and open admin portals. Legacy/external admins not listed in `.env` cannot access Admin or Super Admin routes, and demo login is disabled (`403 DEMO_LOGIN_DISABLED`).
+> **Strict `.env` Admin Allowlist:** When `STRICT_ENV_ADMIN_ALLOWLIST=true` (or `SUPER_ADMIN_EMAILS` / `ADMIN_EMAILS` are configured in `backend/.env`), **only** those allowlisted email addresses can hold `Super Admin` or `Admin` roles and open admin portals. Note that `.env` is local-only; for Render deployments, configure `SUPER_ADMIN_EMAILS` and `ADMIN_EMAILS` in the Render service Environment tab.
 
 ---
 
@@ -24,27 +24,47 @@ The portal supports **only three roles** across backend RBAC, invitation links, 
 - **Registration (`/register`)**:
   - Collects **Email Address**, **Full Name** (required & formatted), **Phone Number** (required, 10–15 digits), and **Institution** (from live MongoDB colleges or custom college name).
   - Prevents registering an already registered email with a different college (`409 EMAIL_ALREADY_REGISTERED_OTHER_COLLEGE`).
-  - Verifies Email OTP, generates a TOTP QR code (`Google Authenticator` or `Microsoft Authenticator` only), and confirms the 6-digit code to activate the account.
+  - Verifies Email OTP, generates a TOTP QR code (`Google Authenticator` or `Microsoft Authenticator`), and confirms the 6-digit code to activate the account.
 - **Sign In (`/login` & `/verify-otp`)**:
   - First-time / non-2FA accounts verify via 6-digit Email OTP (`Resend` API or `SMTP`).
-  - Registered 2FA accounts sign in directly with their Authenticator QR/code, or click **Send Mail OTP** → verify email OTP → scan the updated QR code → confirm 6-digit authenticator code to log in.
+  - Registered 2FA accounts sign in directly with their Authenticator code, or click **Send Mail OTP** → verify email OTP → scan QR code → confirm 6-digit authenticator code to log in.
+  - Supports `SameSite=None; Secure` cookies and `Authorization: Bearer` token fallback for cross-origin production deployments (`trust proxy` enabled).
 - **Role-Locked Tokenized Invitations (`/register?invite=<token>` & `/login?invite=<token>`)**:
   - Invitations sent from **Mail Management** embed a single-use SHA-256-hashed token (`invitationTokenHash`, 7-day expiry).
   - `TPO` invitations pre-fill and lock both the `TPO` role and assigned college; `Admin` and `Super Admin` invitations activate directly for their specified role without requiring a college.
 
-### 2. Mail Management (`/admin/mails` — `Admin` & `Super Admin`)
-- Search and filter accounts by **Role** (`TPO`, `Admin`, `Super Admin`) and **Status** (`Invitation Sent`, `Not Sent`, `Account Activated`, `Not Activated`, `Active Access`, `Access Removed`).
+### 2. Dashboard, Rank Table, Comparison & College Profile
+- **Portal Summary & Rank Table (`/dashboard`)**:
+  - **Admin / Super Admin** see summary KPIs (**Total Colleges**, **Total Registrations**, **Completed**, **Pending**) scoped cleanly to their dataset (`58` curated colleges for Admin; full `cluster2` list for Super Admin).
+  - **Rank Table** displays `Compare | Rank | College Name | Code | Location | Registrations | Pending | Completed` (plus `Delete` action for Admins & Super Admins, backed by `hackathon_dashboard.deleted_colleges` so external read-only clusters are never modified).
+  - **CSV & Excel (`.xlsx`) Export**: Downloads filtered & sorted standings (`Rank, College Name, Code, Location, Registrations, Pending, Completed`).
+- **Side-by-Side Comparison**:
+  - Selecting up to 3 institutions compares **Registrations**, **Pending**, and **Completed** side by side.
+- **College Profile (`/college-profile` & `/colleges/:id`)**:
+  - Displays **Overall Competition Rank**, **Total Students**, **Teams**, **Individuals**, Institutional Details, Authorized Representatives, **Registration Overview** (`Completed`, `Pending`, `Registrations`), and Department/Event breakdowns.
+- **Locations Filter**:
+  - Filters across all 29 Andhra Pradesh districts (`apDistricts.js`) as well as non-AP locations (e.g., `Keesara`, `Khammam`) with per-location counts.
+
+### 3. Smooth Precision Search & Mobile-Responsive UI
+- **Tokenized Precision Search**:
+  - Backend [`searchUtils.js`](backend/utils/searchUtils.js) performs multi-token AND matching, punctuation/apostrophe normalization (e.g., `"dr mahesh"`, `"st ann"`), and prefix relevance ranking across colleges, students, and mail/user lists.
+  - Frontend [`useSmoothSearch.js`](frontend/src/hooks/useSmoothSearch.js) and [`SearchInputBox.jsx`](frontend/src/components/SearchInputBox.jsx) cancel stale in-flight requests via `AbortController`, support `0ms` clear / `Escape` / `Enter` flush, and display a subtle inline spinner without dimming tables.
+- **Mobile-Ready Navigation & Layouts**:
+  - Top navigation tabs, compact role badge, **Refresh**, and **Sign Out** stay directly accessible inside the navbar on mobile phones (no hidden hamburger menu drawer).
+  - Responsive 2×2 KPI grids, single-column mobile forms/filters, scrollable modals (`100dvh`), and horizontal touch-scroll wrappers for data tables.
+
+### 4. Mail Management (`/admin/mails` — `Admin` & `Super Admin`)
+- Search and filter accounts (`Sl.No` numbered rows) by **Role** (`TPO`, `Admin`, `Super Admin`) and **Status** (`Invitation Sent`, `Not Sent`, `Account Activated`, `Not Activated`, `Active Access`, `Access Removed`).
 - **Add Single Mail**: Assign role (`TPO`, `Admin`, or `Super Admin` when signed in as Super Admin) and required college for `TPO`.
-- **Upload Bulk Excel**: Import `.xlsx` or `.csv` sheets (`email`, `role`, `college`, `fullName`, `phone`) with fallback `defaultRole` and `defaultCollegeId`.
-- **Send Invitation**: Sends role- and college-scoped invitation emails via Resend/SMTP and tracks `Invitation Sent` & `Account Activated` badges.
-- **Remove / Activate Access** & **Delete Mail** (checkbox multi-select permanent delete).
+- **Upload Bulk Excel**: Import `.xlsx` or `.csv` sheets supporting standard columns as well as TPO sheets (`Sl.No`, `Name of the College`, `Type of college`, `District`, `Name of the TPO`, `Contact # of the TPO`, `Email ID`), cleaning slash-separated phone numbers, spaced emails, and unlisted colleges.
+- **Send Invitation**, **Remove / Activate Access**, and checkbox multi-select **Delete Mail**.
 
-### 3. Super Admin User Control (`/super-admin/users` — `Super Admin` Only)
-- Inspect full user records (ID, name, email, phone, role, college, invitation status, 2FA link status, login count, last login).
-- Edit profile, reassign role (`Super Admin`, `Admin`, `TPO`) or institution, reset 2FA QR, toggle website access, or delete single/bulk user accounts.
+### 5. Super Admin User Control (`/super-admin/users` — `Super Admin` Only)
+- Inspect full user records (`Sl.No`, ID, name, email, phone, role, college, invitation status, 2FA link status, login count, last login).
+- Edit profile, reassign role (`Super Admin`, `Admin`, `TPO`) or institution, reset 2FA QR, toggle website access, or permanently delete single/bulk user accounts.
 
-### 4. Read-Only Multi-Cluster MongoDB & Traffic Guard
-- **Strict Read-Only External Clusters**: Hackathon clusters (`cluster1`, `cluster2`, `cluster3`) are wrapped with `wrapReadOnlyDb` to reject any write operation (`READ_ONLY_VIOLATION`), while portal auth, users, OTPs, and sessions live in the dedicated `DASHBOARD_MONGODB_URI` (`hackathon_dashboard`) database.
+### 6. Read-Only Multi-Cluster MongoDB & Traffic Guard
+- **Strict Read-Only External Clusters**: Hackathon clusters (`cluster1`, `cluster2`, `cluster3`) are wrapped with `wrapReadOnlyDb` to reject any write operation (`READ_ONLY_VIOLATION`), while portal auth, users, OTPs, sessions, custom colleges, and soft-deleted colleges live in the dedicated `DASHBOARD_MONGODB_URI` (`hackathon_dashboard`) database.
 - **Traffic Guard Middleware**: Queues simultaneous request bursts with staggered pacing (`MAX_CONCURRENT_REQUESTS`, `QUEUE_DELAY_MS`, `MAX_QUEUE_LENGTH`, `EMAIL_PACE_MS`) to protect database and email stability under concurrent load.
 
 ---
@@ -54,24 +74,26 @@ The portal supports **only three roles** across backend RBAC, invitation links, 
 ```text
 hackathon-dashboard/
 ├── backend/
-│   ├── config/        (constants.js, db.js, env.js, mongoSchemaMap.js, apDistricts.js)
-│   ├── controllers/   (authController, dashboardController, leaderboardController, studentController, collegeController, adminController, superAdminController)
-│   ├── middleware/    (authMiddleware, roleMiddleware, trafficGuardMiddleware, validateMiddleware, errorMiddleware)
-│   ├── routes/        (index.js, authRoutes, dashboardRoutes, leaderboardRoutes, studentRoutes, collegeRoutes, adminRoutes, superAdminRoutes)
-│   ├── services/      (authService, userManagementService, mongoDataStore, analyticsService, rankingService, studentService, collegeService, adminService, emailService)
-│   ├── scripts/       (seedDashboardDb.js, importPendingStudents.js)
-│   ├── utils/         (totpUtils, otpUtils, sessionUtils, exportUtils, xlsxUtils, validationUtils, responseUtils)
+│   ├── config/        (apDistricts.js, constants.js, curatedColleges.js, db.js, env.js, mongoSchemaMap.js)
+│   ├── controllers/   (adminController, authController, collegeController, dashboardController, leaderboardController, studentController, superAdminController)
+│   ├── middleware/    (authMiddleware, errorMiddleware, roleMiddleware, trafficGuardMiddleware, validateMiddleware)
+│   ├── routes/        (index.js, adminRoutes, authRoutes, collegeRoutes, dashboardRoutes, leaderboardRoutes, studentRoutes, superAdminRoutes)
+│   ├── services/      (adminService, analyticsService, authService, collegeService, dataStore, emailService, mongoDataStore, rankingService, studentService, userManagementService)
+│   ├── scripts/       (importPendingStudents.js, seedDashboardDb.js)
+│   ├── utils/         (exportUtils, otpUtils, responseUtils, searchUtils, sessionUtils, totpUtils, validationUtils, xlsxUtils)
 │   ├── tests/
 │   │   └── api.test.js
 │   ├── .env.example
 │   └── server.js
 ├── frontend/
+│   ├── public/
 │   └── src/
-│       ├── components/ (Layout, ProtectedRoute, CollegeLeaderboardSection, TrendChart, BreakdownBars, PaginationBar, RankBadge, StatusBadge, CollegeAvatar, BrandLogo, ChristmasBackdrop)
+│       ├── components/ (BrandLogo, BreakdownBars, ChristmasBackdrop, CollegeAvatar, CollegeLeaderboardSection, CollegeToolbar, Layout, PaginationBar, ProtectedRoute, RankBadge, SearchInputBox, StatusBadge, TrendChart)
 │       ├── context/    (AuthContext, ToastContext)
-│       ├── hooks/      (useAutoRefresh, useChristmasTheme)
-│       ├── pages/      (LoginPage, RegisterPage, VerifyOtpPage, DashboardPage, CollegeProfilePage, AdminMailsPage, SuperAdminUsersPage)
+│       ├── hooks/      (useAutoRefresh, useChristmasTheme, useSmoothSearch)
+│       ├── pages/      (AdminMailsPage, CollegeProfilePage, DashboardPage, LoginPage, RegisterPage, SuperAdminUsersPage, VerifyOtpPage)
 │       ├── services/   (api.js)
+│       ├── styles/     (common.css, dashboard.css, leaderboard.css, login.css, students.css)
 │       └── App.jsx
 └── README.md
 ```
@@ -95,10 +117,12 @@ npm install
 
 ### 2. Configure `backend/.env`
 Copy `hackathon-dashboard/backend/.env.example` to `hackathon-dashboard/backend/.env` and set:
-- **Database URIs**:
+- **Database URIs & Dataset Scopes**:
   - `DATA_SOURCE=mongodb`
   - `EXTERNAL_CLUSTERS_READ_ONLY=true`
   - `STRICT_READ_ONLY_CLUSTERS=true`
+  - `CURATED_COLLEGES_ONLY=true` *(Serves the 58 curated colleges to `Admin` and full `cluster2.colleges` to `Super Admin`)*
+  - `CLUSTER2_COLLEGES_ONLY=true` *(Fetches external colleges strictly from `cluster2.colleges`)*
   - `DASHBOARD_MONGODB_URI=<dedicated auth/dashboard MongoDB URI>`
   - `CLUSTER_1_MONGODB_URI` / `CLUSTER_2_MONGODB_URI` / `CLUSTER_3_MONGODB_URI` *(Read-only external hackathon clusters)*
 - **Email Delivery** (`RESEND_API_KEY` + `RESEND_FROM`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`)
@@ -148,14 +172,14 @@ Open **`http://localhost:3000/login`** in your browser.
 - `GET /api/auth/session`
 - `GET /api/auth/me`
 
-### Dashboard, Leaderboard, Colleges & Students
-- `GET /api/dashboard/summary` *(Admins view all or filter `?collegeId=...`; `TPO` restricted strictly to own `collegeId`)*
+### Dashboard, Leaderboard, Colleges & Students (Role-Scoped)
+- `GET /api/dashboard/summary` *(`Super Admin`: `cluster2` scope; `Admin`: curated 58 scope; `TPO`: strictly own `collegeId`)*
 - `GET /api/leaderboard` / `GET /api/leaderboard/top-three` / `GET /api/leaderboard/export`
 - `GET /api/colleges` / `GET /api/colleges/:id` *(`TPO` restricted strictly to own `collegeId`)*
 - `GET /api/students` / `GET /api/students/:id` *(`TPO` restricted strictly to own `collegeId`)*
 
 ### Admin Portal (`Admin` & `Super Admin` only)
-- `GET /api/admin/summary` / `GET /api/admin/colleges`
+- `GET /api/admin/summary` / `GET /api/admin/colleges` / `DELETE /api/admin/colleges/:id`
 - `GET /api/admin/users` / `POST /api/admin/users`
 - `GET /api/admin/mails` / `POST /api/admin/mails` / `POST /api/admin/mails/bulk` / `DELETE /api/admin/mails`
 - `POST /api/admin/mails/send-invitation` / `PATCH /api/admin/mails/:id/access`
@@ -170,7 +194,7 @@ Open **`http://localhost:3000/login`** in your browser.
 ## Running Tests & Production Build
 
 ```bash
-# Backend unit & API integration tests
+# Backend unit & API integration tests (27 tests)
 cd hackathon-dashboard/backend
 npm test
 

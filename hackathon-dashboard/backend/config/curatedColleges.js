@@ -46,7 +46,7 @@ const RAW_CURATED_COLLEGES = [
     tpoName: 'Dr. S Bhargava Reddy',
     contactPhone: '9515811111',
     tpoEmails: ['tpo@srit.ac.in'],
-    aliases: []
+    aliases: ['Srinivasa Ramanujan Institute of Technology (SRIT)']
   },
   {
     id: 'CUR-004',
@@ -78,7 +78,8 @@ const RAW_CURATED_COLLEGES = [
       'MITS DEEMED TO UNIVERSITY',
       'MITS Deemed to be University',
       'Madanapalle Institute of Technology & Science',
-      'Madanapalle Institute of Technology and Science'
+      'Madanapalle Institute of Technology and Science',
+      'Madanapalle Institute of Technology & Science (MITS)'
     ]
   },
   {
@@ -149,7 +150,10 @@ const RAW_CURATED_COLLEGES = [
     tpoName: 'Dr T Yeswanth Sai',
     contactPhone: '9573414287',
     tpoEmails: ['placements@vemu.org'],
-    aliases: ['VEMU Institute of Technology']
+    aliases: [
+      'VEMU Institute of Technology',
+      'Vemu Institue of Technology (Autonomus) Chittor District'
+    ]
   },
   {
     id: 'CUR-011',
@@ -306,7 +310,10 @@ const RAW_CURATED_COLLEGES = [
     tpoName: 'Purna Chandra Rao Nuthalapati',
     contactPhone: '9951109888',
     tpoEmails: ['pcraohr@gmail.com'],
-    aliases: ["St. Ann's College of Engineering and Technology"]
+    aliases: [
+      "St. Ann's College of Engineering and Technology",
+      "St.ann's College of Engineering and Technology , Autonomus , Chirala"
+    ]
   },
   {
     id: 'CUR-022',
@@ -376,7 +383,7 @@ const RAW_CURATED_COLLEGES = [
     tpoName: 'Kishandar',
     contactPhone: '9100069777',
     tpoEmails: ['placement@nbkrist.org'],
-    aliases: []
+    aliases: ['NBKR Institute of Science & Technology (NBKRIST)']
   },
   {
     id: 'CUR-027',
@@ -530,7 +537,7 @@ const RAW_CURATED_COLLEGES = [
     tpoName: 'C SHAILUSHA',
     contactPhone: '7093655256',
     tpoEmails: ['placements@gitamw.ac.in'],
-    aliases: []
+    aliases: ['Gouthami Institute of Technology and Management for Women']
   },
   {
     id: 'CUR-038',
@@ -729,7 +736,7 @@ const RAW_CURATED_COLLEGES = [
     tpoName: 'V Ravindra',
     contactPhone: '9000434007',
     tpoEmails: ['tpo@vsm.edu.in'],
-    aliases: []
+    aliases: ['VSM college of enginnering']
   },
   {
     id: 'CUR-058',
@@ -789,7 +796,7 @@ const RAW_CURATED_COLLEGES = [
     tpoName: 'Syam Kumar Reddy K',
     contactPhone: '9885553622',
     tpoEmails: ['placements@nrtec.in'],
-    aliases: []
+    aliases: ['Narasaraopet Engineering College']
   },
   {
     id: 'CUR-052',

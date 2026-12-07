@@ -957,9 +957,9 @@ test('Andhra Pradesh 29 districts, pending verification completionRate (0%), and
         collegeId: 'COL-AP-2',
         studentId: 'SB-2',
         participationType: 'Individual',
-        status: 'approved',
-        payment_status: 'approved',
-        registrationCompleted: true
+        status: 'Pending Verification',
+        payment_status: 'pending',
+        registrationCompleted: false
       },
       [colA, colB]
     )
@@ -2240,14 +2240,38 @@ test('CLUSTER2_COLLEGES_ONLY fetches strictly from cluster2.colleges without cus
   }
 });
 
-test('CURATED_COLLEGES_ONLY gives Admin the 58 curated colleges and Super Admin the full cluster2 list', async () => {
+test('CURATED_COLLEGES_ONLY restricts Admin & Super Admin strictly to curated colleges without adding extra colleges', async () => {
   const mongoDataStore = require('../services/mongoDataStore');
   const prevCurated = process.env.CURATED_COLLEGES_ONLY;
   const originalGetDb = db.getDb;
 
   const fakeClusters = {
     dashboard: {},
-    cluster1: {},
+    cluster1: {
+      colleges: [{ _id: 'C1-EXTRA', name: 'EXTRA CLUSTER1 COLLEGE', code: 'EXC1' }],
+      users: [{ _id: 'U1-EXTRA', email: 'extra@c1.edu.in', role: 'tpo', college: 'EXTRA CLUSTER1 COLLEGE' }],
+      registrations: [
+        {
+          _id: 'C1-R1',
+          collegeName: 'LENDI INSTITUTE OF ENGINEERING AAND TECHNOLOGY',
+          status: 'approved',
+          payment_status: 'approved',
+          registrationCompleted: true
+        },
+        {
+          _id: 'C1-R2',
+          collegeName: 'MITS DEEMED TO UNIVERSITY',
+          payment: { status: 'pending' },
+          registrationCompleted: false
+        },
+        {
+          _id: 'C1-R3-EXTRA',
+          collegeName: 'EXTRA CLUSTER1 COLLEGE',
+          payment: { status: 'success' },
+          registrationCompleted: true
+        }
+      ]
+    },
     cluster2: {
       colleges: [
         { _id: 'C2-LENDI', name: 'LENDI INSTITUTE OF ENGINEERING AAND TECHNOLOGY', code: 'LIET' },
@@ -2278,7 +2302,32 @@ test('CURATED_COLLEGES_ONLY gives Admin the 58 curated colleges and Super Admin 
         }
       ]
     },
-    cluster3: {}
+    cluster3: {
+      colleges: [{ _id: 'C3-EXTRA', name: 'Tirumala Engineering College', code: 'TEC' }],
+      registrations: [
+        {
+          _id: 'C3-R1-APPROVED',
+          college: 'NBKR Institute of Science & Technology (NBKRIST)',
+          status: 'approved',
+          payment_status: 'approved',
+          payment: { status: 'success' },
+          registrationCompleted: true
+        },
+        {
+          _id: 'C3-R2-PENDING',
+          college: 'NBKR Institute of Science & Technology (NBKRIST)',
+          payment: { status: 'pending' },
+          registrationCompleted: false
+        },
+        {
+          _id: 'C3-R3-EXTRA-APPROVED',
+          college: 'Tirumala Engineering College',
+          status: 'approved',
+          payment: { status: 'success' },
+          registrationCompleted: true
+        }
+      ]
+    }
   };
 
   process.env.CURATED_COLLEGES_ONLY = 'true';
@@ -2289,15 +2338,37 @@ test('CURATED_COLLEGES_ONLY gives Admin the 58 curated colleges and Super Admin 
   try {
     await mongoDataStore.refresh();
 
-    // Admin sees 58 curated colleges & scoped registrations only (2 regs)
+    // Admin & Super Admin BOTH see ONLY the 58 curated colleges & curated-college registrations (6 total across clusters)
     const adminCols = await mongoDataStore.getColleges({ role: 'Admin' });
     const adminRegs = await mongoDataStore.getRegistrations({ role: 'Admin' });
+    const superCols = await mongoDataStore.getColleges({ role: 'Super Admin' });
+    const superRegs = await mongoDataStore.getRegistrations({ role: 'Super Admin' });
+
     assert.equal(adminCols.length, 58);
-    assert.equal(adminRegs.length, 2, 'Admin should see only curated-college registrations');
+    assert.equal(superCols.length, 58, 'Super Admin should NOT have extra non-curated colleges added');
+    assert.ok(!superCols.some((c) => c.name === 'Tirumala Engineering College' || c.name === 'EXTRA CLUSTER1 COLLEGE'));
+    assert.equal(adminRegs.length, 6, 'Admin should see only curated-college registrations');
+    assert.equal(superRegs.length, 6, 'Super Admin should see only curated-college registrations');
     assert.ok(adminCols.some((c) => c.id === 'C2-LENDI' && c.name === 'Lendi Institute of engineering and technology'));
 
-    // Non-AP curated locations (Keesara, Khammam) have their own Location buckets instead of falling into Unknown 2
+    // cluster1 approved & cluster3 approved count in Completed; pending counts in Pending
     const rankingServiceRef = require('../services/rankingService');
+    const analyticsServiceRef = require('../services/analyticsService');
+    const adminSummary = await analyticsServiceRef.getAdminDashboardSummary({ role: 'Admin' });
+    assert.equal(adminSummary.overview.totalParticipatingColleges, 58);
+    assert.equal(adminSummary.overview.totalRegistrations, 6);
+    assert.equal(
+      adminSummary.overview.completedCount,
+      3,
+      'C1-R1 approved, R2 confirmed, and C3-R1-APPROVED must all count in Completed'
+    );
+    assert.equal(
+      adminSummary.overview.pendingCount,
+      3,
+      'C1-R2, R1, and C3-R2-PENDING must count in Pending'
+    );
+
+    // Non-AP curated locations (Keesara, Khammam) have their own Location buckets instead of falling into Unknown 2
     const adminLb = await rankingServiceRef.getLeaderboard({ scopeOrUser: { role: 'Admin' } });
     assert.equal(adminLb.districtCounts.Unknown, 0);
     assert.equal(adminLb.districtCounts.Keesara, 1);
@@ -2307,12 +2378,6 @@ test('CURATED_COLLEGES_ONLY gives Admin the 58 curated colleges and Super Admin 
       scopeOrUser: { role: 'Admin' }
     });
     assert.equal(keesaraLb.pagination.totalItems, 1);
-
-    // Super Admin sees all cluster2.colleges (3, including both duplicate code:43 docs) & all 3 registrations
-    const superCols = await mongoDataStore.getColleges({ role: 'Super Admin' });
-    const superRegs = await mongoDataStore.getRegistrations({ role: 'Super Admin' });
-    assert.equal(superCols.length, 3);
-    assert.equal(superRegs.length, 3);
   } finally {
     process.env.CURATED_COLLEGES_ONLY = prevCurated;
     db.getDb = originalGetDb;

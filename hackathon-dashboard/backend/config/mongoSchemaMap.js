@@ -257,7 +257,7 @@ function resolveRegistrationStatus(doc) {
     .trim()
     .toLowerCase();
 
-  if (['paid', 'completed', 'success', 'verified', 'confirmed'].includes(paymentStatus)) {
+  if (['paid', 'completed', 'success', 'verified', 'confirmed', 'approved'].includes(paymentStatus)) {
     return 'Confirmed';
   }
   if (
@@ -370,11 +370,17 @@ function normalizeRegistrationDoc(doc, collegesLookup = []) {
       : '';
   const paymentStatus = topPaymentStatus || nestedPaymentStatus;
   const registrationCompleted = doc?.registrationCompleted === true;
+  const statusLower = resolvedStatus.toLowerCase();
   const hasExplicitCompletionFlags =
     typeof doc?.registrationCompleted === 'boolean' || Boolean(paymentStatus);
-  const isStrictCompleted = hasExplicitCompletionFlags
-    ? registrationCompleted && paymentStatus === 'success'
-    : ['confirmed', 'completed', 'verified'].includes(resolvedStatus.toLowerCase());
+  const completedPaymentStatuses = new Set(['success', 'approved']);
+  const completedStatuses = new Set(['confirmed', 'completed', 'verified', 'approved']);
+  const isStrictCompleted =
+    statusLower === 'approved'
+      ? doc?.registrationCompleted !== false
+      : hasExplicitCompletionFlags
+        ? registrationCompleted && completedPaymentStatuses.has(paymentStatus)
+        : completedStatuses.has(statusLower);
 
   return {
     registrationId: regId,
