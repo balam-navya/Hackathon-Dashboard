@@ -498,6 +498,7 @@ async function getLeaderboard({
     districtCounts[d] = 0;
   }
   districtCounts.Unknown = 0;
+  const extraDistricts = new Set();
   const performanceCounts = {
     high: 0,
     on_track: 0,
@@ -505,8 +506,14 @@ async function getLeaderboard({
     zero: 0
   };
   for (const item of allRankings) {
-    if (item.district && Object.prototype.hasOwnProperty.call(districtCounts, item.district)) {
-      districtCounts[item.district] += 1;
+    const distName = String(item.district || '').trim();
+    if (distName && distName.toLowerCase() !== 'unknown') {
+      if (Object.prototype.hasOwnProperty.call(districtCounts, distName)) {
+        districtCounts[distName] += 1;
+      } else {
+        extraDistricts.add(distName);
+        districtCounts[distName] = (districtCounts[distName] || 0) + 1;
+      }
     } else {
       districtCounts.Unknown += 1;
     }
@@ -515,6 +522,10 @@ async function getLeaderboard({
       performanceCounts[tierKey] += 1;
     }
   }
+  const availableDistricts = [
+    ...AP_DISTRICTS,
+    ...Array.from(extraDistricts).sort((a, b) => a.localeCompare(b))
+  ];
 
   const loggedInCollegePosition = loggedInCollegeId
     ? allRankings.find((item) => item.collegeId === loggedInCollegeId) || null
@@ -537,7 +548,7 @@ async function getLeaderboard({
     })),
     pagination: paged.pagination,
     totalParticipatingColleges,
-    availableDistricts: AP_DISTRICTS,
+    availableDistricts,
     districtCounts,
     performanceCounts,
     loggedInCollegePosition: loggedInCollegePosition

@@ -388,10 +388,6 @@ export default function CollegeLeaderboardSection({
                       <span>Completed</span>
                       <strong>{completed}</strong>
                     </div>
-                    <div className="compare-metric-cell">
-                      <span>Teams</span>
-                      <strong>{col.teamCount ?? 0}</strong>
-                    </div>
                   </div>
                 </article>
               );

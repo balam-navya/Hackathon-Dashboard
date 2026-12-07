@@ -2296,6 +2296,18 @@ test('CURATED_COLLEGES_ONLY gives Admin the 58 curated colleges and Super Admin 
     assert.equal(adminRegs.length, 2, 'Admin should see only curated-college registrations');
     assert.ok(adminCols.some((c) => c.id === 'C2-LENDI' && c.name === 'Lendi Institute of engineering and technology'));
 
+    // Non-AP curated locations (Keesara, Khammam) have their own Location buckets instead of falling into Unknown 2
+    const rankingServiceRef = require('../services/rankingService');
+    const adminLb = await rankingServiceRef.getLeaderboard({ scopeOrUser: { role: 'Admin' } });
+    assert.equal(adminLb.districtCounts.Unknown, 0);
+    assert.equal(adminLb.districtCounts.Keesara, 1);
+    assert.equal(adminLb.districtCounts.Khammam, 1);
+    const keesaraLb = await rankingServiceRef.getLeaderboard({
+      district: 'Keesara',
+      scopeOrUser: { role: 'Admin' }
+    });
+    assert.equal(keesaraLb.pagination.totalItems, 1);
+
     // Super Admin sees all cluster2.colleges (3, including both duplicate code:43 docs) & all 3 registrations
     const superCols = await mongoDataStore.getColleges({ role: 'Super Admin' });
     const superRegs = await mongoDataStore.getRegistrations({ role: 'Super Admin' });

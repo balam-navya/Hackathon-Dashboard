@@ -109,9 +109,11 @@ export default function CollegeToolbar({
     Array.isArray(availableDistricts) && availableDistricts.length > 0
       ? availableDistricts
       : AP_DISTRICTS_29;
-  const districts = baseDistricts.includes('Unknown')
-    ? baseDistricts
-    : [...baseDistricts, 'Unknown'];
+  const hasUnknown = (districtCounts?.Unknown ?? 0) > 0;
+  const districts =
+    hasUnknown && !baseDistricts.includes('Unknown')
+      ? [...baseDistricts, 'Unknown']
+      : baseDistricts;
 
   const currentKey = `${sortBy}:${sortOrder}`;
   const currentPreset =
