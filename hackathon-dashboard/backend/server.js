@@ -4,12 +4,15 @@ const cookieParser = require('cookie-parser');
 const config = require('./config/env');
 const db = require('./config/db');
 const apiRoutes = require('./routes');
+const { keepAlive } = require('./keepAlive');
 const { notFoundHandler, errorHandler } = require('./middleware/errorMiddleware');
 
 function createApp() {
   const app = express();
   app.set('trust proxy', 1);
   app.set('etag', false);
+
+  app.get('/health', (req, res) => res.status(200).send('ok'));
 
   const normalizeOrigin = (val) => String(val || '').trim().replace(/\/+$/, '');
   const allowedOrigins = Array.from(
@@ -75,6 +78,7 @@ async function startServer(port = config.port) {
       console.log(
         `[Backend Server] Running at http://localhost:${port} (${config.nodeEnv} mode | dataSource=${config.dataSource})`
       );
+      keepAlive();
       resolve(server);
     });
     // Prevent 5s default Node keepAliveTimeout race with browser connection reuse (ERR_CONNECTION_RESET)
