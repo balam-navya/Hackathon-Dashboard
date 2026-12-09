@@ -10,9 +10,9 @@ The portal supports **only three roles** across backend RBAC, tokenized invitati
 
 | Role | Institutional View | `.env` Allowlist Required | Access & Capabilities |
 | :--- | :--- | :--- | :--- |
-| **`Super Admin`** | Full `cluster2.colleges` dataset (e.g., all `317` colleges & all registrations) | Yes (`SUPER_ADMIN_EMAILS`) | Full portal access: Dashboard Overview, Rank Table & College Profile drill-downs, Rank Table college deletion, **Mail Management** (`/admin/mails` with `TPO`/`Admin`/`Super Admin` role assignment), and **User Control** (`/super-admin/users` — inspect full user details including phone, edit accounts, reset 2FA QR, toggle access, and permanently delete accounts). |
-| **`Admin`** | Curated **58-college** Excel institutional list (`curatedColleges.js`) with scoped registrations, pending, & completed counts | Yes (`ADMIN_EMAILS`) | Curated Dashboard Overview & College Profile drill-downs, Rank Table college deletion, and **Mail Management** (`/admin/mails` — `Sl.No`, search, add single mail for `TPO`/`Admin`, bulk `.xlsx`/`.csv` TPO sheet upload, multi-select delete, send tokenized invitations, activate/remove access). **Blocked (`403`) from `/super-admin/users`.** |
-| **`TPO`** | Assigned college's dataset (`curated` for curated Excel TPOs, `cluster2` otherwise) | No | Invited or registered under one institution. Sees **Your College Position** banner, Rank Table (`Compare`, `Rank`, `College Name`, `Code`, `Location`, `Registrations`, `Pending`, `Completed`), Side-by-Side Comparison (`Registrations`, `Pending`, `Completed`), and **College Profile** (`/college-profile`) **strictly for their assigned `collegeId` (`403` on other colleges)**. **Blocked (`403`) from Admin & Super Admin portals.** |
+| **`Super Admin`** | Curated **58-college** institutional directory (`curatedColleges.js`) when `CURATED_COLLEGES_ONLY=true` (or full `cluster2.colleges` when `false`) | Yes (`SUPER_ADMIN_EMAILS`) | Full portal access: Dashboard Overview, Rank Table & College Profile drill-downs, Rank Table college deletion, **Mail Management** (`/admin/mails` with `TPO`/`Admin`/`Super Admin` role assignment), and **User Control** (`/super-admin/users` — inspect full user details including phone, edit accounts, reset 2FA QR, toggle access, and permanently delete accounts). |
+| **`Admin`** | Curated **58-college** institutional list (`curatedColleges.js`) with scoped student registrations, pending, & completed counts | Yes (`ADMIN_EMAILS`) | Curated Dashboard Overview & College Profile drill-downs, Rank Table college deletion, and **Mail Management** (`/admin/mails` — `Sl.No`, search, add single mail for `TPO`/`Admin`, bulk `.xlsx`/`.csv` TPO sheet upload, multi-select delete, send tokenized invitations, activate/remove access). **Blocked (`403`) from `/super-admin/users`.** |
+| **`TPO`** | Assigned college's dataset (`curated` for curated TPOs, `cluster2` otherwise) | No | Invited or registered under one institution. Sees **Your College Position** banner, Rank Table (`Compare`, `Rank`, `College Name`, `Code`, `Location`, `Total Registrations`, `Completed Registrations`, `Pending`), Side-by-Side Comparison (`Total Registrations`, `Pending`, `Completed Registrations`), and **College Profile** (`/college-profile`) **strictly for their assigned `collegeId` (`403` on other colleges)**. **Blocked (`403`) from Admin & Super Admin portals.** |
 
 > **Strict `.env` Admin Allowlist:** When `STRICT_ENV_ADMIN_ALLOWLIST=true` (or `SUPER_ADMIN_EMAILS` / `ADMIN_EMAILS` are configured in `backend/.env`), **only** those allowlisted email addresses can hold `Super Admin` or `Admin` roles and open admin portals. Note that `.env` is local-only; for Render deployments, configure `SUPER_ADMIN_EMAILS` and `ADMIN_EMAILS` in the Render service Environment tab.
 
@@ -35,13 +35,13 @@ The portal supports **only three roles** across backend RBAC, tokenized invitati
 
 ### 2. Dashboard, Rank Table, Comparison & College Profile
 - **Portal Summary & Rank Table (`/dashboard`)**:
-  - **Admin / Super Admin** see summary KPIs (**Total Colleges**, **Total Registrations**, **Completed**, **Pending**) scoped cleanly to their dataset (`58` curated colleges for Admin; full `cluster2` list for Super Admin).
-  - **Rank Table** displays `Compare | Rank | College Name | Code | Location | Registrations | Pending | Completed` (plus `Delete` action for Admins & Super Admins, backed by `hackathon_dashboard.deleted_colleges` so external read-only clusters are never modified).
-  - **CSV & Excel (`.xlsx`) Export**: Downloads filtered & sorted standings (`Rank, College Name, Code, Location, Registrations, Pending, Completed`).
+  - **Admin / Super Admin** see summary KPIs (**Total Colleges**, **Total Registrations**, **Completed Registrations**, **Pending**) computed strictly across the curated 58-college directory (without adding unlisted colleges) using total student headcount (including team members, without counting team leaders separately as individuals, and preserving duplicate retry submissions).
+  - **Rank Table** displays `Compare | Rank | College Name | Code | Location | Total Registrations | Completed Registrations | Pending` (plus `Delete` action for Admins & Super Admins, backed by `hackathon_dashboard.deleted_colleges` so external read-only clusters are never modified).
+  - **CSV & Excel (`.xlsx`) Export**: Downloads filtered & sorted standings (`Rank, College Name, Code, Location, Total Registrations, Completed Registrations, Pending`).
 - **Side-by-Side Comparison**:
-  - Selecting up to 3 institutions compares **Registrations**, **Pending**, and **Completed** side by side.
+  - Selecting up to 3 institutions compares **Total Registrations**, **Pending**, and **Completed Registrations** side by side.
 - **College Profile (`/college-profile` & `/colleges/:id`)**:
-  - Displays **Overall Competition Rank**, **Total Students**, **Teams**, **Individuals**, Institutional Details, Authorized Representatives, **Registration Overview** (`Completed`, `Pending`, `Registrations`), and Department/Event breakdowns.
+  - Displays KPI cards for **Overall Competition Rank**, **Total Students**, **Completed Registrations**, and **Pending**, along with Institutional Details, Authorized Representatives, Departments / Registered Events breakdowns, and full database **Team & Member Details** (Team Leader + all Team Members) and **Individual Student Details** filterable by `All`, `Completed`, or `Pending`.
 - **Locations Filter**:
   - Filters across all 29 Andhra Pradesh districts (`apDistricts.js`) as well as non-AP locations (e.g., `Keesara`, `Khammam`) with per-location counts.
 
@@ -63,9 +63,10 @@ The portal supports **only three roles** across backend RBAC, tokenized invitati
 - Inspect full user records (`Sl.No`, ID, name, email, phone, role, college, invitation status, 2FA link status, login count, last login).
 - Edit profile, reassign role (`Super Admin`, `Admin`, `TPO`) or institution, reset 2FA QR, toggle website access, or permanently delete single/bulk user accounts.
 
-### 6. Read-Only Multi-Cluster MongoDB & Traffic Guard
-- **Strict Read-Only External Clusters**: Hackathon clusters (`cluster1`, `cluster2`, `cluster3`) are wrapped with `wrapReadOnlyDb` to reject any write operation (`READ_ONLY_VIOLATION`), while portal auth, users, OTPs, sessions, custom colleges, and soft-deleted colleges live in the dedicated `DASHBOARD_MONGODB_URI` (`hackathon_dashboard`) database.
-- **Traffic Guard Middleware**: Queues simultaneous request bursts with staggered pacing (`MAX_CONCURRENT_REQUESTS`, `QUEUE_DELAY_MS`, `MAX_QUEUE_LENGTH`, `EMAIL_PACE_MS`) to protect database and email stability under concurrent load.
+### 6. Read-Only Multi-Cluster MongoDB, Typo Matching & Traffic Guard
+- **Strict Read-Only External Clusters**: Hackathon clusters (`cluster1`, `cluster2`, `cluster3`) are wrapped with `wrapReadOnlyDb` to reject any write operation (`READ_ONLY_VIOLATION`). In curated production mode, `cluster1` loads pending/completed registrations only (`spheronix_db`), `cluster2` supplies participating institutions/registrations, and `cluster3` registration `approved` status maps into **Completed Registrations** alongside `success`/`confirmed`. Portal auth, users, OTPs, sessions, custom colleges, and soft-deleted colleges live in the dedicated `DASHBOARD_MONGODB_URI` (`hackathon_dashboard`) database.
+- **Typo-Tolerant & Starting-Name College Matching**: [`mongoSchemaMap.js`](backend/config/mongoSchemaMap.js) normalizes common student-entered typos/abbreviations and trailing `(Autonomous)` / city / district suffixes against [`curatedColleges.js`](backend/config/curatedColleges.js), without merging unrelated `Degree`, `MBA`, `MCA`, `Pharmacy`, `Polytechnic`, or `Arts` institutions.
+- **Render Keep-Alive & Traffic Guard**: [`keepAlive.js`](backend/keepAlive.js) runs only when `RENDER` is set, pinging `${RENDER_EXTERNAL_URL || 'https://hackathon-dashboard-backend-0um8.onrender.com'}/health` every 5 minutes (with a 30s initial delay, 20s timeout, and up to 2 retries). Traffic Guard queues simultaneous request bursts with staggered pacing (`MAX_CONCURRENT_REQUESTS`, `QUEUE_DELAY_MS`, `MAX_QUEUE_LENGTH`, `EMAIL_PACE_MS`) to protect database and email stability under concurrent load.
 
 ---
 
@@ -84,6 +85,8 @@ hackathon-dashboard/
 │   ├── tests/
 │   │   └── api.test.js
 │   ├── .env.example
+│   ├── keepAlive.js
+│   ├── package.json
 │   └── server.js
 ├── frontend/
 │   ├── public/
@@ -103,7 +106,7 @@ hackathon-dashboard/
 ## Installation & Configuration
 
 ### Prerequisites
-- Node.js `v18+` (tested on `v26.13.0`)
+- Node.js `v18+` (`engines.node >= 18`, tested on `v26.13.0`)
 - npm `v9+`
 
 ### 1. Install Dependencies
@@ -121,10 +124,13 @@ Copy `hackathon-dashboard/backend/.env.example` to `hackathon-dashboard/backend/
   - `DATA_SOURCE=mongodb`
   - `EXTERNAL_CLUSTERS_READ_ONLY=true`
   - `STRICT_READ_ONLY_CLUSTERS=true`
-  - `CURATED_COLLEGES_ONLY=true` *(Serves the 58 curated colleges to `Admin` and full `cluster2.colleges` to `Super Admin`)*
+  - `CURATED_COLLEGES_ONLY=true` *(Restricts both `Admin` and `Super Admin` views strictly to the 58 curated colleges and scopes `cluster1` to pending/completed registrations only)*
   - `CLUSTER2_COLLEGES_ONLY=true` *(Fetches external colleges strictly from `cluster2.colleges`)*
   - `DASHBOARD_MONGODB_URI=<dedicated auth/dashboard MongoDB URI>`
-  - `CLUSTER_1_MONGODB_URI` / `CLUSTER_2_MONGODB_URI` / `CLUSTER_3_MONGODB_URI` *(Read-only external hackathon clusters)*
+  - `CLUSTER_1_MONGODB_URI` (`CLUSTER_1_DB_NAME=spheronix_db`) / `CLUSTER_2_MONGODB_URI` (`CLUSTER_2_DB_NAME=spheronix_db`) / `CLUSTER_3_MONGODB_URI` (`CLUSTER_3_DB_NAME=spheronix_db`) *(Read-only external hackathon clusters)*
+- **CORS & Render Deployment**:
+  - `FRONTEND_URL` / `FRONTEND_URLS` *(Comma-separated allowed browser origins for production CORS)*
+  - `RENDER_EXTERNAL_URL` *(Public Render backend URL used by `keepAlive.js` when `RENDER` is set)*
 - **Email Delivery** (`RESEND_API_KEY` + `RESEND_FROM`, or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`)
 - **Strict Admin Portal Allowlist**:
   ```env
@@ -158,6 +164,7 @@ Open **`http://localhost:3000/login`** in your browser.
 ## REST API Endpoints
 
 ### Auth & Invitations
+- `GET /health` *(Lightweight plain-text `200 "ok"` health check placed above CORS/auth for Render keep-alive)*
 - `GET /api/health`
 - `GET /api/auth/colleges`
 - `GET /api/auth/invite?token=...`
@@ -173,7 +180,7 @@ Open **`http://localhost:3000/login`** in your browser.
 - `GET /api/auth/me`
 
 ### Dashboard, Leaderboard, Colleges & Students (Role-Scoped)
-- `GET /api/dashboard/summary` *(`Super Admin`: `cluster2` scope; `Admin`: curated 58 scope; `TPO`: strictly own `collegeId`)*
+- `GET /api/dashboard/summary` *(`Admin` & `Super Admin`: curated 58 scope when `CURATED_COLLEGES_ONLY=true`; `TPO`: strictly own `collegeId`)*
 - `GET /api/leaderboard` / `GET /api/leaderboard/top-three` / `GET /api/leaderboard/export`
 - `GET /api/colleges` / `GET /api/colleges/:id` *(`TPO` restricted strictly to own `collegeId`)*
 - `GET /api/students` / `GET /api/students/:id` *(`TPO` restricted strictly to own `collegeId`)*
