@@ -82,13 +82,30 @@ async function getAllLookupColleges(actingUser = null) {
     dataStore.getColleges('curated'),
     dataStore.getColleges('cluster2')
   ]);
-  const byId = new Map();
+  const merged = [];
+  const seenIds = new Set();
   for (const c of [...overall, ...curated]) {
-    if (c && c.id && !byId.has(c.id)) {
-      byId.set(c.id, c);
+    if (c && c.id && !seenIds.has(c.id)) {
+      seenIds.add(c.id);
+      merged.push(c);
     }
   }
-  return Array.from(byId.values());
+  try {
+    const dashboardDb = await db.getDb('dashboard');
+    if (dashboardDb) {
+      const customDocs = await dashboardDb.collection('custom_colleges').find({}).toArray();
+      for (const raw of customDocs) {
+        const norm = normalizeCollegeDoc(raw);
+        if (norm && norm.id && !seenIds.has(norm.id)) {
+          seenIds.add(norm.id);
+          merged.push(norm);
+        }
+      }
+    }
+  } catch (_err) {
+    // Ignore optional custom_colleges lookup fallback
+  }
+  return merged;
 }
 
 function resolveCollegeFromList(rawRef, colleges = []) {

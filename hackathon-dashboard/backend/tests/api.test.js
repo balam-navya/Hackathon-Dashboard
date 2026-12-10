@@ -2498,3 +2498,141 @@ test('CURATED_COLLEGES_ONLY restricts Admin to 58 curated colleges while Super A
     await mongoDataStore.refresh();
   }
 });
+
+test('Invited TPO for any college (curated or overall 317 cluster2) completes invite activation and views dashboard', async () => {
+  const { generateTotpCode } = require('../utils/totpUtils');
+  const mongoDataStore = require('../services/mongoDataStore');
+  const prevCurated = process.env.CURATED_COLLEGES_ONLY;
+  const prevCluster2 = process.env.CLUSTER2_COLLEGES_ONLY;
+  const originalGetDb = db.getDb;
+  const prevSuper = [...config.superAdminEmails];
+
+  const scopedStore = {
+    dashboard: {
+      users: [
+        {
+          id: 'USR-SA-INV',
+          fullName: 'Chief Super Admin',
+          email: 'sa.inv@test.local',
+          role: 'Super Admin',
+          collegeId: null,
+          isActive: true
+        }
+      ],
+      otp_tokens: [],
+      user_sessions: [],
+      pending_registrations: [],
+      login_logs: [],
+      custom_colleges: []
+    },
+    cluster1: { registrations: [] },
+    cluster2: {
+      colleges: [
+        { _id: 'C2-NRI-KN', name: 'NRI INSTITUTE OF TECHNOLOGY', code: 'KN', district: 'NTR', state: 'Andhra Pradesh' }
+      ],
+      registrations: [
+        { _id: 'R-NRI-1', collegeName: 'NRI INSTITUTE OF TECHNOLOGY', payment_status: 'success', registrationCompleted: true, status: 'Confirmed' }
+      ],
+      students: [],
+      users: [],
+      admins: [],
+      individual_registrations: [],
+      nodal_registrations: []
+    },
+    cluster3: { colleges: [], registrations: [], students: [], users: [], admins: [], individual_registrations: [], nodal_registrations: [] }
+  };
+
+  process.env.CURATED_COLLEGES_ONLY = 'true';
+  process.env.CLUSTER2_COLLEGES_ONLY = 'true';
+  config.superAdminEmails = ['sa.inv@test.local'];
+  db.getDb = async (key) => ({
+    collection: (name) => {
+      if (!scopedStore[key]) scopedStore[key] = {};
+      if (!scopedStore[key][name]) scopedStore[key][name] = [];
+      return makeFakeCollection(scopedStore[key][name]);
+    }
+  });
+
+  try {
+    await mongoDataStore.refresh();
+    const { cookie: superCookie } = await loginAs('sa.inv@test.local');
+
+    // Super Admin adds TPO for non-curated college KN · NRI INSTITUTE OF TECHNOLOGY and sends invitation
+    const addTpoRes = await apiFetch('/api/admin/mails', {
+      method: 'POST',
+      cookie: superCookie,
+      body: {
+        email: 'navyabalam@gmail.com',
+        fullName: 'B Navya Deepika',
+        phone: '06281143334',
+        role: 'TPO',
+        collegeId: 'C2-NRI-KN'
+      }
+    });
+    assert.equal(addTpoRes.status, 201);
+
+    const inviteRes = await apiFetch('/api/admin/mails/send-invitation', {
+      method: 'POST',
+      cookie: superCookie,
+      body: { emails: ['navyabalam@gmail.com'] }
+    });
+    assert.equal(inviteRes.status, 200);
+    assert.equal(inviteRes.data.data.sentCount, 1);
+
+    const inviteRecord = [...capturedInvitations]
+      .reverse()
+      .find((entry) => entry.to === 'navyabalam@gmail.com');
+    assert.ok(inviteRecord?.inviteToken);
+
+    const detailsRes = await apiFetch(
+      `/api/auth/invite?token=${encodeURIComponent(inviteRecord.inviteToken)}`
+    );
+    assert.equal(detailsRes.status, 200);
+    assert.equal(detailsRes.data.data.isCollegeScoped, true);
+    assert.equal(detailsRes.data.data.collegeId, 'C2-NRI-KN');
+    assert.equal(detailsRes.data.data.collegeCode, 'KN');
+
+    const sendOtpRes = await apiFetch('/api/auth/register/send-otp', {
+      method: 'POST',
+      body: {
+        email: 'navyabalam@gmail.com',
+        fullName: 'B Navya Deepika',
+        phone: '06281143334',
+        collegeId: 'C2-NRI-KN',
+        inviteToken: inviteRecord.inviteToken
+      }
+    });
+    assert.equal(sendOtpRes.status, 200);
+
+    const otpCode = capturedSmtpOtps.get('navyabalam@gmail.com');
+    const verifyOtpRes = await apiFetch('/api/auth/register/verify-otp', {
+      method: 'POST',
+      body: { email: 'navyabalam@gmail.com', otp: otpCode }
+    });
+    assert.equal(verifyOtpRes.status, 200);
+    assert.equal(verifyOtpRes.data.data.college.id, 'C2-NRI-KN');
+
+    const verify2faRes = await apiFetch('/api/auth/register/verify-2fa', {
+      method: 'POST',
+      body: {
+        email: 'navyabalam@gmail.com',
+        code: generateTotpCode(verifyOtpRes.data.data.manualKey)
+      }
+    });
+    assert.equal(verify2faRes.status, 200);
+    assert.equal(verify2faRes.data.data.user.role, 'TPO');
+    assert.equal(verify2faRes.data.data.user.collegeId, 'C2-NRI-KN');
+
+    const tpoCookie = extractCookie(verify2faRes);
+    const dashRes = await apiFetch('/api/dashboard/summary', { cookie: tpoCookie });
+    assert.equal(dashRes.status, 200);
+    assert.equal(dashRes.data.data.collegePosition.collegeId, 'C2-NRI-KN');
+    assert.equal(dashRes.data.data.collegePosition.completedCount, 1);
+  } finally {
+    process.env.CURATED_COLLEGES_ONLY = prevCurated;
+    process.env.CLUSTER2_COLLEGES_ONLY = prevCluster2;
+    config.superAdminEmails = prevSuper;
+    db.getDb = originalGetDb;
+    await mongoDataStore.refresh();
+  }
+});

@@ -893,12 +893,13 @@ async function registerPortalUser({
         'COLLEGE_REQUIRED'
       );
     }
-    const colleges = await dataStore.getColleges();
+    const colleges = await getAllLookupCollegesForAuth();
     const refLower = requestedCollegeId.toLowerCase();
     resolvedCollege =
       colleges.find(
         (c) =>
           c.id.toLowerCase() === refLower ||
+          (Array.isArray(c.aliasIds) && c.aliasIds.some((aid) => aid.toLowerCase() === refLower)) ||
           c.code.toLowerCase() === refLower ||
           c.name.toLowerCase() === refLower
       ) || null;
@@ -983,7 +984,7 @@ async function createUserSession(user, now = Date.now()) {
   });
 
   const signedToken = signSessionToken(sessionId);
-  const college = user.collegeId ? await dataStore.getCollegeById(user.collegeId) : null;
+  const college = user.collegeId ? await resolveAnyCollegeById(user.collegeId) : null;
 
   return {
     signedToken,
@@ -1033,7 +1034,7 @@ async function getAuthenticatedSession(signedToken) {
     return null;
   }
 
-  const college = user.collegeId ? await dataStore.getCollegeById(user.collegeId) : null;
+  const college = user.collegeId ? await resolveAnyCollegeById(user.collegeId) : null;
 
   return {
     sessionId,
@@ -1063,18 +1064,59 @@ async function getPublicRegistrationColleges() {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+async function getAllLookupCollegesForAuth() {
+  const [curated, overall] = await Promise.all([
+    dataStore.getColleges('curated'),
+    dataStore.getColleges('cluster2')
+  ]);
+  const merged = [];
+  const seenIds = new Set();
+  for (const c of [...curated, ...overall]) {
+    if (c && c.id && !seenIds.has(c.id)) {
+      seenIds.add(c.id);
+      merged.push(c);
+    }
+  }
+  if (useMongoAuthStore()) {
+    try {
+      const customCol = await getDashboardCollection('custom_colleges');
+      const customDocs = await customCol.find({}).toArray();
+      for (const raw of customDocs) {
+        const norm = normalizeCollegeDoc(raw);
+        if (norm && norm.id && !seenIds.has(norm.id)) {
+          seenIds.add(norm.id);
+          merged.push(norm);
+        }
+      }
+    } catch (_err) {
+      // Ignore custom_colleges read fallback errors
+    }
+  }
+  return merged;
+}
+
+async function resolveAnyCollegeById(collegeId) {
+  const cleanId = String(collegeId || '').trim();
+  if (!cleanId) return null;
+  const direct = await dataStore.getCollegeById(cleanId);
+  if (direct) return direct;
+  return resolveCollegeMatch(cleanId);
+}
+
 async function resolveCollegeMatch(collegeId) {
   const ref = String(collegeId || '').trim();
   if (!ref) return null;
-  const colleges = await dataStore.getColleges();
+  const colleges = await getAllLookupCollegesForAuth();
   const refLower = ref.toLowerCase();
   const refKey = normalizeCollegeNameKey(ref);
   return (
     colleges.find(
       (c) =>
         c.id.toLowerCase() === refLower ||
+        (Array.isArray(c.aliasIds) && c.aliasIds.some((aid) => aid.toLowerCase() === refLower)) ||
         c.code.toLowerCase() === refLower ||
         c.name.toLowerCase() === refLower ||
+        c.shortName.toLowerCase() === refLower ||
         (refKey && normalizeCollegeNameKey(c.name) === refKey)
     ) || null
   );
@@ -1166,8 +1208,13 @@ async function getInvitationDetails(rawToken) {
   }
 
   const isCollegeScoped = !ADMIN_ROLES.includes(role);
-  const college =
-    isCollegeScoped && doc.collegeId ? await dataStore.getCollegeById(doc.collegeId) : null;
+  let college = null;
+  if (isCollegeScoped && doc.collegeId) {
+    college = await resolveAnyCollegeById(doc.collegeId);
+    if (!college && doc.customCollegeName) {
+      college = buildCustomCollegeRecord(doc.customCollegeName);
+    }
+  }
   if (isCollegeScoped && !college) {
     throw new AppError(
       'This invitation does not have a valid institution assigned. Please contact an administrator.',
@@ -1276,7 +1323,21 @@ async function sendRegistrationOtp({
       requestedCollege = customCollegeToSave;
     }
   } else if (selectedId) {
-    const chosen = await resolveCollegeMatch(selectedId);
+    let chosen = await resolveCollegeMatch(selectedId);
+    if (
+      !chosen &&
+      inviteDetails?.isCollegeScoped &&
+      inviteDetails.collegeId &&
+      selectedId.toLowerCase() === String(inviteDetails.collegeId).toLowerCase() &&
+      inviteDetails.collegeName
+    ) {
+      chosen = {
+        id: inviteDetails.collegeId,
+        code: inviteDetails.collegeCode || '',
+        name: inviteDetails.collegeName,
+        shortName: inviteDetails.collegeName
+      };
+    }
     if (!chosen) {
       throw new AppError(
         'Selected college was not found in the database.',
@@ -1292,7 +1353,16 @@ async function sendRegistrationOtp({
     existingDashboardUser?.collegeId ??
     existingStoreUser?.collegeId ??
     null;
-  const existingCollege = existingCollegeId ? await dataStore.getCollegeById(existingCollegeId) : null;
+  const existingCollege = existingCollegeId
+    ? (await resolveAnyCollegeById(existingCollegeId)) ||
+      (inviteDetails?.collegeId && inviteDetails?.collegeName
+        ? {
+            id: inviteDetails.collegeId,
+            code: inviteDetails.collegeCode || '',
+            name: inviteDetails.collegeName
+          }
+        : null)
+    : null;
   const existingRole =
     inviteDetails?.role || existingDashboardUser?.role || existingStoreUser?.role || null;
   const existingCollegeLabel = existingCollege
@@ -1503,7 +1573,7 @@ async function verifyRegistrationOtp({ email: rawEmail, otp: rawOtp } = {}) {
 
   const college =
     record.customCollege ||
-    (record.collegeId ? await dataStore.getCollegeById(record.collegeId) : null);
+    (record.collegeId ? await resolveAnyCollegeById(record.collegeId) : null);
 
   return {
     email,

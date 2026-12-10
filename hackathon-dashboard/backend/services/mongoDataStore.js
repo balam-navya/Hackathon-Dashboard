@@ -829,6 +829,7 @@ async function loadSnapshot(forceRefresh = false) {
 
     const snapshot = {
       colleges,
+      customColleges: rawCustomColleges.map((d) => normalizeCollegeDoc(d)).filter(Boolean),
       users,
       registrations,
       students,
@@ -895,11 +896,21 @@ class MongoDataStore {
     const colleges = await this.getColleges(scopeOrUser);
     const direct = colleges.find((c) => c.id === collegeId);
     if (direct) return direct;
-    // Fallback lookup across both views if explicitly called without role scope
+    const snapshot = await loadSnapshot();
+    const customCols = snapshot.customColleges || [];
     if (!scopeOrUser) {
-      const snapshot = await loadSnapshot();
       const c2Cols = snapshot.views?.cluster2?.colleges || [];
-      return c2Cols.find((c) => c.id === collegeId) || null;
+      const fromCluster2 = c2Cols.find((c) => c.id === collegeId);
+      if (fromCluster2) return fromCluster2;
+      return customCols.find((c) => c.id === collegeId) || null;
+    }
+    if (
+      scopeOrUser &&
+      typeof scopeOrUser === 'object' &&
+      scopeOrUser.role === ROLES.TPO &&
+      scopeOrUser.collegeId === collegeId
+    ) {
+      return customCols.find((c) => c.id === collegeId) || null;
     }
     return null;
   }
