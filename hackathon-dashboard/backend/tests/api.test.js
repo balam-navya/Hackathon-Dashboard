@@ -2244,9 +2244,10 @@ test('CLUSTER2_COLLEGES_ONLY fetches strictly from cluster2.colleges without cus
   }
 });
 
-test('CURATED_COLLEGES_ONLY restricts Admin & Super Admin strictly to curated colleges without adding extra colleges', async () => {
+test('CURATED_COLLEGES_ONLY restricts Admin to 58 curated colleges while Super Admin sees overall read-only colleges list', async () => {
   const mongoDataStore = require('../services/mongoDataStore');
   const prevCurated = process.env.CURATED_COLLEGES_ONLY;
+  const prevCluster2 = process.env.CLUSTER2_COLLEGES_ONLY;
   const originalGetDb = db.getDb;
 
   const fakeClusters = {
@@ -2335,6 +2336,7 @@ test('CURATED_COLLEGES_ONLY restricts Admin & Super Admin strictly to curated co
   };
 
   process.env.CURATED_COLLEGES_ONLY = 'true';
+  process.env.CLUSTER2_COLLEGES_ONLY = 'true';
   db.getDb = async (key) => ({
     collection: (name) => makeFakeCollection((fakeClusters[key] && fakeClusters[key][name]) || [])
   });
@@ -2342,22 +2344,26 @@ test('CURATED_COLLEGES_ONLY restricts Admin & Super Admin strictly to curated co
   try {
     await mongoDataStore.refresh();
 
-    // Admin & Super Admin BOTH see ONLY the 58 curated colleges & curated-college registrations (6 total across clusters)
+    // Admin sees ONLY the 58 curated colleges & curated-college registrations (6 total across clusters)
+    // Super Admin sees overall colleges from read-only cluster2.colleges & all registrations across clusters (9 total)
     const adminCols = await mongoDataStore.getColleges({ role: 'Admin' });
     const adminRegs = await mongoDataStore.getRegistrations({ role: 'Admin' });
     const superCols = await mongoDataStore.getColleges({ role: 'Super Admin' });
     const superRegs = await mongoDataStore.getRegistrations({ role: 'Super Admin' });
 
     assert.equal(adminCols.length, 58);
-    assert.equal(superCols.length, 58, 'Super Admin should NOT have extra non-curated colleges added');
-    assert.ok(!superCols.some((c) => c.name === 'Tirumala Engineering College' || c.name === 'EXTRA CLUSTER1 COLLEGE'));
+    assert.ok(!adminCols.some((c) => c.id === 'C2-OTHER-1'));
     assert.equal(adminRegs.length, 6, 'Admin should see only curated-college registrations');
-    assert.equal(superRegs.length, 6, 'Super Admin should see only curated-college registrations');
+    assert.equal(superCols.length, 3, 'Super Admin should see all overall colleges from cluster2.colleges');
+    assert.ok(superCols.some((c) => c.id === 'C2-OTHER-1'));
+    assert.ok(superCols.some((c) => c.id === 'C2-OTHER-2'));
+    assert.equal(superRegs.length, 9, 'Super Admin should see all overall registrations across read-only clusters');
     assert.ok(adminCols.some((c) => c.id === 'C2-LENDI' && c.name === 'Lendi Institute of engineering and technology'));
 
     // cluster1 approved & cluster3 approved count in Completed; pending counts in Pending
     const rankingServiceRef = require('../services/rankingService');
     const analyticsServiceRef = require('../services/analyticsService');
+    const collegeServiceRef = require('../services/collegeService');
     const adminSummary = await analyticsServiceRef.getAdminDashboardSummary({ role: 'Admin' });
     assert.equal(adminSummary.overview.totalParticipatingColleges, 58);
     assert.equal(adminSummary.overview.totalRegistrations, 6);
@@ -2371,6 +2377,22 @@ test('CURATED_COLLEGES_ONLY restricts Admin & Super Admin strictly to curated co
       3,
       'C1-R2, R1, and C3-R2-PENDING must count in Pending'
     );
+
+    const superSummary = await analyticsServiceRef.getAdminDashboardSummary({ role: 'Super Admin' });
+    assert.equal(superSummary.overview.totalParticipatingColleges, 3);
+    assert.equal(superSummary.overview.totalRegistrations, 9);
+    assert.equal(superSummary.overview.completedCount, 5);
+    assert.equal(superSummary.overview.pendingCount, 4);
+
+    await assert.rejects(
+      () => collegeServiceRef.getCollegeById({ user: { role: 'Admin' }, collegeId: 'C2-OTHER-1' }),
+      (err) => err?.code === 'COLLEGE_NOT_FOUND'
+    );
+    const superOtherProfile = await collegeServiceRef.getCollegeById({
+      user: { role: 'Super Admin' },
+      collegeId: 'C2-OTHER-1'
+    });
+    assert.equal(superOtherProfile.college.id, 'C2-OTHER-1');
 
     // Non-AP curated locations (Keesara, Khammam) have their own Location buckets instead of falling into Unknown 2
     const adminLb = await rankingServiceRef.getLeaderboard({ scopeOrUser: { role: 'Admin' } });
@@ -2454,7 +2476,6 @@ test('CURATED_COLLEGES_ONLY restricts Admin & Super Admin strictly to curated co
     assert.equal(lendiRow.exactStudentsCount, lendiRow.submittedRegistrations);
 
     // College profile API returns tallySummary + full team/leader/member & individual details
-    const collegeServiceRef = require('../services/collegeService');
     const lendiProfile = await collegeServiceRef.getCollegeById({
       user: { role: 'Admin' },
       collegeId: lendiRow.collegeId
@@ -2472,6 +2493,7 @@ test('CURATED_COLLEGES_ONLY restricts Admin & Super Admin strictly to curated co
     assert.ok(Array.isArray(lendiProfile.individuals));
   } finally {
     process.env.CURATED_COLLEGES_ONLY = prevCurated;
+    process.env.CLUSTER2_COLLEGES_ONLY = prevCluster2;
     db.getDb = originalGetDb;
     await mongoDataStore.refresh();
   }

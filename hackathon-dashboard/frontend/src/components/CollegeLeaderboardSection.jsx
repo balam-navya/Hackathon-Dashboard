@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -10,6 +10,9 @@ import { useAutoRefresh } from '../hooks/useAutoRefresh';
 import { useSmoothSearch } from '../hooks/useSmoothSearch';
 
 const MAX_COMPARE_COUNT = 3;
+const PAGE_SIZE = 10;
+const BULK_FETCH_LIMIT = 500;
+const CLIENT_CACHE_TTL_MS = 45000;
 
 function getDisplayLocation(item) {
   return (
@@ -33,7 +36,6 @@ export default function CollegeLeaderboardSection({
   const isAdminRole = user?.role === 'Admin' || user?.role === 'Super Admin';
 
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(10);
 
   const {
     searchInput,
@@ -61,10 +63,86 @@ export default function CollegeLeaderboardSection({
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletingCollege, setDeletingCollege] = useState(false);
   const prevRefreshTriggerRef = useRef(refreshTrigger);
+  const prevQueryKeyRef = useRef(null);
+  const pageRef = useRef(page);
+  pageRef.current = page;
   const hasDataRef = useRef(false);
+  const fullDatasetCacheRef = useRef(new Map());
+  const pagedCacheRef = useRef(new Map());
+
+  const queryKey = `${search}::${districtFilter}::${sortBy}::${sortOrder}`;
+
+  const hasFullDataset = Boolean(
+    data && Array.isArray(data.items) && (data.pagination?.totalItems ?? 0) <= data.items.length
+  );
+
+  const syncComparedWithItems = useCallback((items) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const itemById = new Map(items.map((it) => [it.collegeId, it]));
+    setComparedColleges((prev) => prev.map((c) => itemById.get(c.collegeId) || c));
+  }, []);
+
+  const prefetchNextPage = useCallback(
+    (result, requestedPage) => {
+      const totalItems = result?.pagination?.totalItems ?? 0;
+      const loadedLen = result?.items?.length ?? 0;
+      if (totalItems <= loadedLen) return;
+      const totalPages = Math.max(Math.ceil(totalItems / PAGE_SIZE), 1);
+      const nextPg = requestedPage + 1;
+      if (nextPg > totalPages) return;
+      const pKey = `${queryKey}::${nextPg}::${PAGE_SIZE}`;
+      if (pagedCacheRef.current.has(pKey)) return;
+      api
+        .getLeaderboard({
+          search,
+          district: districtFilter,
+          sortBy,
+          sortOrder,
+          page: nextPg,
+          limit: PAGE_SIZE
+        })
+        .then((nextRes) => {
+          pagedCacheRef.current.set(pKey, { result: nextRes, cachedAt: Date.now() });
+        })
+        .catch(() => {});
+    },
+    [queryKey, search, districtFilter, sortBy, sortOrder]
+  );
 
   const fetchLeaderboard = useCallback(
-    async ({ silent = false, force = false } = {}) => {
+    async ({ silent = false, force = false, targetPage = pageRef.current } = {}) => {
+      if (force) {
+        fullDatasetCacheRef.current.clear();
+        pagedCacheRef.current.clear();
+      } else {
+        const cachedFull = fullDatasetCacheRef.current.get(queryKey);
+        if (cachedFull) {
+          setData(cachedFull.result);
+          syncComparedWithItems(cachedFull.result?.items);
+          if (onDataLoaded) onDataLoaded(cachedFull.result);
+          if (Date.now() - cachedFull.cachedAt < CLIENT_CACHE_TTL_MS) {
+            setLoading(false);
+            setSearching(false);
+            return;
+          }
+          silent = true;
+        } else {
+          const cachedPage = pagedCacheRef.current.get(`${queryKey}::${targetPage}::${PAGE_SIZE}`);
+          if (cachedPage) {
+            setData(cachedPage.result);
+            syncComparedWithItems(cachedPage.result?.items);
+            if (onDataLoaded) onDataLoaded(cachedPage.result);
+            prefetchNextPage(cachedPage.result, targetPage);
+            if (Date.now() - cachedPage.cachedAt < CLIENT_CACHE_TTL_MS) {
+              setLoading(false);
+              setSearching(false);
+              return;
+            }
+            silent = true;
+          }
+        }
+      }
+
       const signal = silent ? undefined : nextAbortSignal();
       if (!silent) {
         if (!hasDataRef.current) {
@@ -75,29 +153,75 @@ export default function CollegeLeaderboardSection({
         setError('');
       }
       try {
+        // Fetch up to 100 matching institutions once so Next/Previous page switches slice in 0ms client-side
         const result = await api.getLeaderboard(
           {
             search,
             district: districtFilter,
             sortBy,
             sortOrder,
-            page,
-            limit,
+            page: 1,
+            limit: BULK_FETCH_LIMIT,
             refresh: force ? '1' : ''
           },
           signal ? { signal } : {}
         );
         if (signal?.aborted) return;
-        hasDataRef.current = true;
-        setData(result);
-        // Keep compared colleges synced with latest metrics if visible on current page
-        if (result?.items?.length) {
-          const itemById = new Map(result.items.map((it) => [it.collegeId, it]));
-          setComparedColleges((prev) =>
-            prev.map((c) => itemById.get(c.collegeId) || c)
-          );
+
+        const totalItems = result?.pagination?.totalItems ?? result?.items?.length ?? 0;
+        const fitsInBulk = totalItems <= (result?.items?.length ?? 0);
+
+        if (fitsInBulk) {
+          fullDatasetCacheRef.current.set(queryKey, { result, cachedAt: Date.now() });
+          if (fullDatasetCacheRef.current.size > 25) {
+            const oldest = fullDatasetCacheRef.current.keys().next().value;
+            fullDatasetCacheRef.current.delete(oldest);
+          }
+          hasDataRef.current = true;
+          setData(result);
+          syncComparedWithItems(result?.items);
+          if (onDataLoaded) onDataLoaded(result);
+        } else {
+          let pageResult;
+          if (targetPage === 1) {
+            const firstPageItems = (result?.items || []).slice(0, PAGE_SIZE);
+            const totalPages = Math.max(Math.ceil(totalItems / PAGE_SIZE), 1);
+            pageResult = {
+              ...result,
+              items: firstPageItems,
+              pagination: {
+                page: 1,
+                limit: PAGE_SIZE,
+                totalItems,
+                totalPages,
+                hasPrev: false,
+                hasNext: totalPages > 1
+              }
+            };
+          } else {
+            pageResult = await api.getLeaderboard(
+              {
+                search,
+                district: districtFilter,
+                sortBy,
+                sortOrder,
+                page: targetPage,
+                limit: PAGE_SIZE
+              },
+              signal ? { signal } : {}
+            );
+          }
+          if (signal?.aborted) return;
+          pagedCacheRef.current.set(`${queryKey}::${targetPage}::${PAGE_SIZE}`, {
+            result: pageResult,
+            cachedAt: Date.now()
+          });
+          hasDataRef.current = true;
+          setData(pageResult);
+          syncComparedWithItems(pageResult?.items);
+          if (onDataLoaded) onDataLoaded(pageResult);
+          prefetchNextPage(pageResult, targetPage);
         }
-        if (onDataLoaded) onDataLoaded(result);
         if (silent) setError('');
       } catch (err) {
         if (err?.name === 'AbortError' || signal?.aborted) return;
@@ -111,13 +235,29 @@ export default function CollegeLeaderboardSection({
         }
       }
     },
-    [search, districtFilter, sortBy, sortOrder, page, limit, onDataLoaded, nextAbortSignal]
+    [
+      queryKey,
+      search,
+      districtFilter,
+      sortBy,
+      sortOrder,
+      onDataLoaded,
+      nextAbortSignal,
+      syncComparedWithItems,
+      prefetchNextPage
+    ]
   );
 
   useEffect(() => {
+    const isManualRefresh = prevRefreshTriggerRef.current !== refreshTrigger;
     prevRefreshTriggerRef.current = refreshTrigger;
-    fetchLeaderboard({ force: false });
-  }, [fetchLeaderboard, refreshTrigger]);
+    const isQueryChanged = prevQueryKeyRef.current !== queryKey;
+    prevQueryKeyRef.current = queryKey;
+    if (!isManualRefresh && !isQueryChanged && hasFullDataset) {
+      return;
+    }
+    fetchLeaderboard({ force: isManualRefresh, targetPage: page });
+  }, [fetchLeaderboard, refreshTrigger, queryKey, hasFullDataset, page]);
 
   useAutoRefresh(fetchLeaderboard);
 
@@ -152,9 +292,36 @@ export default function CollegeLeaderboardSection({
     setDistrictFilter('');
     setSortBy('rank');
     setSortOrder('asc');
-    setLimit(10);
     setPage(1);
   }
+
+  const { visibleItems, activePagination } = useMemo(() => {
+    if (!data) {
+      return { visibleItems: [], activePagination: null };
+    }
+    if (hasFullDataset) {
+      const allItems = data.items || [];
+      const totalItems = allItems.length;
+      const totalPages = Math.max(Math.ceil(totalItems / PAGE_SIZE), 1);
+      const safePage = Math.min(Math.max(page, 1), totalPages);
+      const startIdx = (safePage - 1) * PAGE_SIZE;
+      return {
+        visibleItems: allItems.slice(startIdx, startIdx + PAGE_SIZE),
+        activePagination: {
+          page: safePage,
+          limit: PAGE_SIZE,
+          totalItems,
+          totalPages,
+          hasPrev: safePage > 1,
+          hasNext: safePage < totalPages
+        }
+      };
+    }
+    return {
+      visibleItems: data.items || [],
+      activePagination: data.pagination || null
+    };
+  }, [data, hasFullDataset, page]);
 
   function handleRowClick(collegeId) {
     if (user?.role === 'Admin' || user?.role === 'Super Admin') {
@@ -533,7 +700,7 @@ export default function CollegeLeaderboardSection({
                   </tr>
                 </thead>
                 <tbody>
-                  {data.items.length === 0 ? (
+                  {visibleItems.length === 0 ? (
                     <tr>
                       <td colSpan={isAdminRole ? 9 : 8} className="empty-state">
                         {searchInput.trim() || districtFilter
@@ -542,7 +709,7 @@ export default function CollegeLeaderboardSection({
                       </td>
                     </tr>
                   ) : (
-                    data.items.map((item) => {
+                    visibleItems.map((item) => {
                       const totalRegs = item.totalRegistrations ?? 0;
                       const submittedRegs = item.submittedRegistrations ?? totalRegs;
                       const pendingCount =
@@ -636,7 +803,7 @@ export default function CollegeLeaderboardSection({
             </div>
 
             <PaginationBar
-              pagination={data.pagination}
+              pagination={activePagination}
               onPageChange={setPage}
             />
           </div>

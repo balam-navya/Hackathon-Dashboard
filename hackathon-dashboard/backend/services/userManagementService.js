@@ -74,6 +74,23 @@ function resolveRoleValue(rawRole, fallback = ROLES.TPO) {
   return normalizeRole(raw) || fallback;
 }
 
+async function getAllLookupColleges(actingUser = null) {
+  if (actingUser?.role === ROLES.ADMIN) {
+    return dataStore.getColleges('curated');
+  }
+  const [curated, overall] = await Promise.all([
+    dataStore.getColleges('curated'),
+    dataStore.getColleges('cluster2')
+  ]);
+  const byId = new Map();
+  for (const c of [...overall, ...curated]) {
+    if (c && c.id && !byId.has(c.id)) {
+      byId.set(c.id, c);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 function resolveCollegeFromList(rawRef, colleges = []) {
   const ref = String(rawRef || '').trim();
   if (!ref) return null;
@@ -150,7 +167,7 @@ async function listManagedUsers({
 } = {}) {
   const [usersCol, colleges] = await Promise.all([
     getDashboardCollection('users'),
-    dataStore.getColleges()
+    getAllLookupColleges()
   ]);
   const docs = await usersCol.find({}).toArray();
   const collegesById = new Map(colleges.map((c) => [c.id, c]));
@@ -268,7 +285,7 @@ async function addSingleMail({
     );
   }
 
-  const colleges = await dataStore.getColleges();
+  const colleges = await getAllLookupColleges(actingUser);
   let resolvedCollege = null;
   if (String(collegeId || '').trim() && !isAdminRole) {
     resolvedCollege = resolveCollegeFromList(collegeId, colleges);
@@ -366,7 +383,7 @@ async function addBulkMails({
 
   const [usersCol, colleges] = await Promise.all([
     getDashboardCollection('users'),
-    dataStore.getColleges()
+    getAllLookupColleges(actingUser)
   ]);
   const existingDocs = await usersCol.find({}).toArray();
   const existingEmailSet = new Set(existingDocs.map((d) => String(d.email || '').toLowerCase()));
@@ -639,7 +656,7 @@ async function sendInvitations({ emails = [], onlyUnsent = false, portalUrl = ''
 
   const [usersCol, colleges] = await Promise.all([
     getDashboardCollection('users'),
-    dataStore.getColleges()
+    getAllLookupColleges()
   ]);
   const collegesById = new Map(colleges.map((c) => [c.id, c]));
 
@@ -788,7 +805,7 @@ async function setUserAccess({ target, isActive, actingUser = null } = {}) {
   }
 
   const updated = await usersCol.findOne({ email: targetEmail });
-  const colleges = await dataStore.getColleges();
+  const colleges = await getAllLookupColleges();
   const collegesById = new Map(colleges.map((c) => [c.id, c]));
   return formatUserAccount(updated, collegesById, colleges);
 }
@@ -863,7 +880,7 @@ async function superAdminUpdateUser({ target, updates = {}, actingUser = null } 
           'COLLEGE_REQUIRED'
         );
       }
-      const colleges = await dataStore.getColleges();
+      const colleges = await getAllLookupColleges(actingUser);
       const resolved = resolveCollegeFromList(ref, colleges);
       if (!resolved) {
         throw new AppError('Selected college was not found.', 404, 'COLLEGE_NOT_FOUND');
@@ -916,7 +933,7 @@ async function superAdminUpdateUser({ target, updates = {}, actingUser = null } 
   }
 
   const updated = await usersCol.findOne({ email: targetEmail });
-  const colleges = await dataStore.getColleges();
+  const colleges = await getAllLookupColleges();
   const collegesById = new Map(colleges.map((c) => [c.id, c]));
   return formatUserAccount(updated, collegesById, colleges);
 }

@@ -11,7 +11,7 @@ const {
   normalizeRole
 } = require('../config/mongoSchemaMap');
 
-const CACHE_TTL_MS = 15000;
+const CACHE_TTL_MS = 60000;
 const EXTERNAL_CLUSTER_KEYS = ['cluster1', 'cluster2', 'cluster3'];
 
 let cache = {
@@ -695,10 +695,22 @@ async function loadSnapshot(forceRefresh = false) {
       const rawCluster2Cols = buildCluster2CollegesOnly(cluster2Result?.colleges || []);
       const curatedColsAll = getCuratedColleges(rawCluster2Cols);
       const curatedView = buildScopedDataset(curatedColsAll, true);
-      allColleges = curatedColsAll;
+      const overallColsAll = cluster2CollegesOnly
+        ? rawCluster2Cols
+        : ensureFallbackColleges(
+            mergeCollegesAcrossClusters([
+              ...perClusterResults.flatMap((r) => r.colleges),
+              ...rawCustomColleges.map((doc) => ({ clusterKey: 'dashboard', doc }))
+            ]),
+            rawRegEntries,
+            rawExternalUserEntries,
+            rawDashboardUsers.map((doc) => ({ doc }))
+          );
+      const overallView = buildScopedDataset(overallColsAll, false);
+      allColleges = [...curatedColsAll, ...overallColsAll];
       views = {
         curated: curatedView,
-        cluster2: curatedView
+        cluster2: overallView
       };
     } else {
       const rawCollegeEntries = cluster2CollegesOnly

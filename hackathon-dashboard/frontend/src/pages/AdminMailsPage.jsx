@@ -72,11 +72,30 @@ export default function AdminMailsPage() {
   const [togglingEmail, setTogglingEmail] = useState('');
 
   useEffect(() => {
+    if (user?.role === 'Super Admin') {
+      api
+        .getColleges({ limit: 500, sortBy: 'collegeName', sortOrder: 'asc' })
+        .then((res) => {
+          const mapped = (res?.items || []).map((c) => ({
+            id: c.collegeId || c.id,
+            name: c.collegeName || c.name,
+            code: c.code || ''
+          }));
+          setColleges(mapped);
+        })
+        .catch(() => {
+          api
+            .getRegistrationColleges()
+            .then((res) => setColleges(res?.items || []))
+            .catch(() => {});
+        });
+      return;
+    }
     api
       .getRegistrationColleges()
       .then((res) => setColleges(res?.items || []))
       .catch(() => {});
-  }, []);
+  }, [user?.role]);
 
   const fetchMails = useCallback(
     async ({ silent = false } = {}) => {

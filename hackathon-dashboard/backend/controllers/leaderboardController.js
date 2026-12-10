@@ -5,7 +5,7 @@ const { buildCsvBuffer, buildXlsxBuffer } = require('../utils/exportUtils');
 
 async function getLeaderboard(req, res, next) {
   try {
-    const { page, limit } = parsePagination(req.query, 10, 50);
+    const { page, limit } = parsePagination(req.query, 10, 500);
     const data = await rankingService.getLeaderboard({
       search: req.query.search || '',
       district: req.query.district || '',

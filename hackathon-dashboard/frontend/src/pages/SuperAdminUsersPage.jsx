@@ -51,9 +51,21 @@ export default function SuperAdminUsersPage() {
 
   useEffect(() => {
     api
-      .getRegistrationColleges()
-      .then((res) => setColleges(res?.items || []))
-      .catch(() => {});
+      .getColleges({ limit: 500, sortBy: 'collegeName', sortOrder: 'asc' })
+      .then((res) => {
+        const mapped = (res?.items || []).map((c) => ({
+          id: c.collegeId || c.id,
+          name: c.collegeName || c.name,
+          code: c.code || ''
+        }));
+        setColleges(mapped);
+      })
+      .catch(() => {
+        api
+          .getRegistrationColleges()
+          .then((res) => setColleges(res?.items || []))
+          .catch(() => {});
+      });
   }, []);
 
   const fetchUsers = useCallback(

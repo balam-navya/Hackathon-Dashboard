@@ -15,7 +15,7 @@ async function getAdminSummary(req, res, next) {
 
 async function getAdminColleges(req, res, next) {
   try {
-    const { page, limit } = parsePagination(req.query, 10, 50);
+    const { page, limit } = parsePagination(req.query, 10, 500);
     const data = await adminService.getAdminColleges(
       {
         search: req.query.search || '',

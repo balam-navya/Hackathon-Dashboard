@@ -4,7 +4,7 @@ const { sendSuccess } = require('../utils/responseUtils');
 
 async function listColleges(req, res, next) {
   try {
-    const { page, limit } = parsePagination(req.query, 15, 50);
+    const { page, limit } = parsePagination(req.query, 15, 500);
     const data = await collegeService.listColleges({
       search: req.query.search || '',
       district: req.query.district || '',
