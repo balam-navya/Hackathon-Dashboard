@@ -1944,21 +1944,23 @@ code {
 
 .mgmt-select,
 .mgmt-input {
-  height: 40px;
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
+  width: 100%;
+  box-sizing: border-box;
+  height: 42px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #CBD5E1;
   background-color: var(--surface-white);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 13.5px;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .mgmt-select:focus,
 .mgmt-input:focus {
   outline: none;
-  border-color: #F97316;
-  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.14);
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px rgba(91, 63, 217, 0.12);
 }
 
 .mgmt-subtext {
@@ -2028,24 +2030,28 @@ code {
 
 .mgmt-modal {
   text-align: left;
-  max-width: 460px;
+  max-width: 540px;
+  width: 100%;
+  padding: 28px 26px 24px;
 }
 
 .mgmt-modal-wide {
-  max-width: 560px;
+  max-width: 600px;
+  width: 100%;
 }
 
 .mgmt-modal-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 14px;
+  gap: 14px;
+  margin-top: 16px;
 }
 
 .mgmt-field-label {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+  width: 100%;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-secondary);
@@ -2230,16 +2236,67 @@ code {
 .college-search-root {
   position: relative;
   width: 100%;
+  box-sizing: border-box;
 }
 
 .college-search-input-wrap {
   position: relative;
   display: flex;
   align-items: center;
+  width: 100%;
 }
 
-.college-search-input {
-  padding-right: 34px !important;
+.college-search-bar-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  color: #64748B;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.college-search-root .college-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 42px;
+  padding: 8px 36px 8px 36px !important;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 10px;
+  background-color: #F8FAFC;
+  color: var(--text-primary);
+  font-size: 13.5px;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.college-search-root .college-search-input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  background-color: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(91, 63, 217, 0.12);
+}
+
+.auth-page-christmas .college-search-root .college-search-input:focus {
+  border-color: #15803D;
+  box-shadow: 0 0 0 3px rgba(21, 128, 61, 0.14);
+}
+
+.college-search-root .college-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.college-search-status-row {
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748B;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid #F1F5F9;
+  margin-bottom: 4px;
 }
 
 .college-search-clear-btn {
@@ -2321,15 +2378,15 @@ code {
 .college-search-name {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.35;
 }
 
 .college-search-district {
   flex: 0 0 auto;
   font-size: 11px;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .college-search-option-other {
@@ -2360,5 +2417,52 @@ code {
 }
 
 .college-search-custom-wrap {
-  margin-top: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+
+.college-search-custom-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.college-search-switch-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.college-search-switch-btn:hover {
+  text-decoration: underline;
+}
+
+.college-search-custom-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 8px 12px;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 8px;
+  background-color: #FFFFFF;
+  color: var(--text-primary);
+  font-size: 13.5px;
+}
+
+.college-search-custom-input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px rgba(91, 63, 217, 0.12);
 }

@@ -347,7 +347,15 @@ export default function AdminMailsPage() {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => setSingleModalOpen(true)}
+              onClick={() => {
+                setSingleEmail('');
+                setSingleName('');
+                setSinglePhone('');
+                setSingleRole('TPO');
+                setSingleCollegeId('');
+                setSingleCustomCollegeName('');
+                setSingleModalOpen(true);
+              }}
             >
               + Add Single Mail
             </button>
@@ -604,7 +612,13 @@ export default function AdminMailsPage() {
         <div
           className="confirm-modal-backdrop"
           role="presentation"
-          onClick={() => !addingSingle && setSingleModalOpen(false)}
+          onClick={() => {
+            if (!addingSingle) {
+              setSingleModalOpen(false);
+              setSingleCollegeId('');
+              setSingleCustomCollegeName('');
+            }
+          }}
         >
           <div
             className="confirm-modal mgmt-modal"
@@ -697,7 +711,7 @@ export default function AdminMailsPage() {
                     customPlaceholder="Type full college / institution name to add"
                     allowOther
                     otherLabel="Others (Not listed — enter college name)"
-                    placeholder="Search college letter by letter..."
+                    placeholder="Search college or institution..."
                     required
                   />
                 </label>
@@ -707,7 +721,11 @@ export default function AdminMailsPage() {
                   type="button"
                   className="btn btn-secondary"
                   disabled={addingSingle}
-                  onClick={() => setSingleModalOpen(false)}
+                  onClick={() => {
+                    setSingleModalOpen(false);
+                    setSingleCollegeId('');
+                    setSingleCustomCollegeName('');
+                  }}
                 >
                   Cancel
                 </button>

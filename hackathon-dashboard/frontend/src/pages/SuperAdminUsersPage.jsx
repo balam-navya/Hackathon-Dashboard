@@ -570,7 +570,7 @@ export default function SuperAdminUsersPage() {
                     customPlaceholder="Type full college / institution name to assign"
                     allowOther
                     otherLabel="Others (Not listed — enter college name)"
-                    placeholder="Search college letter by letter..."
+                    placeholder="Search college or institution..."
                   />
                 </label>
               )}

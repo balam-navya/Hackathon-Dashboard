@@ -59,7 +59,7 @@ function formatCollegeDisplay(college) {
 
 /**
  * Instant letter-by-letter precision searchable institution selector with an "Others"
- * option that reveals a manual text bar when a college is not listed.
+ * option that reveals a manual text bar without polluting the search input.
  */
 export default function CollegeSearchSelect({
   id = 'collegeSearchInput',
@@ -74,7 +74,7 @@ export default function CollegeSearchSelect({
   otherLabel = 'Others (College not listed — add manually)',
   allowClear = false,
   clearLabel = 'None (use college column from sheet)',
-  placeholder = 'Search college name or code letter by letter...',
+  placeholder = 'Search college or institution...',
   disabled = false,
   loading = false,
   required = false,
@@ -93,11 +93,11 @@ export default function CollegeSearchSelect({
     [colleges, value]
   );
 
-  // Sync display text when external value changes (and dropdown is closed)
+  // Sync display text when external value changes (and never put literal "Others" into the search box)
   useEffect(() => {
     if (open) return;
     if (value === '__OTHER__') {
-      setQuery('Others');
+      setQuery('');
     } else if (selectedCollege) {
       setQuery(formatCollegeDisplay(selectedCollege));
     } else if (!value) {
@@ -114,9 +114,7 @@ export default function CollegeSearchSelect({
   const filteredMatches = useMemo(() => {
     const trimmed = query.trim();
     const isShowingSelectedLabel =
-      !open ||
-      (selectedCollege && trimmed === formatCollegeDisplay(selectedCollege)) ||
-      (value === '__OTHER__' && trimmed === 'Others');
+      !open || (selectedCollege && trimmed === formatCollegeDisplay(selectedCollege));
 
     const effectiveQuery = isShowingSelectedLabel ? '' : trimmed;
     if (!effectiveQuery) {
@@ -134,7 +132,7 @@ export default function CollegeSearchSelect({
       (a, b) => b.score - a.score || (a.college.name || '').localeCompare(b.college.name || '')
     );
     return scored.slice(0, 80).map((entry) => entry.college);
-  }, [colleges, query, open, selectedCollege, value]);
+  }, [colleges, query, open, selectedCollege]);
 
   const commitExactMatchIfAny = useRef(null);
   commitExactMatchIfAny.current = () => {
@@ -194,7 +192,6 @@ export default function CollegeSearchSelect({
     if (opt.type === 'other') {
       const rawTyped =
         query.trim() &&
-        query.trim() !== 'Others' &&
         (!selectedCollege || query.trim() !== formatCollegeDisplay(selectedCollege))
           ? query.trim()
           : '';
@@ -202,7 +199,7 @@ export default function CollegeSearchSelect({
       if (onCustomChange && rawTyped && !customValue) {
         onCustomChange(rawTyped);
       }
-      setQuery('Others');
+      setQuery('');
       setOpen(false);
       setActiveIndex(-1);
       setTimeout(() => customInputRef.current?.focus(), 0);
@@ -269,23 +266,36 @@ export default function CollegeSearchSelect({
       ? 'auth-line-input college-search-input'
       : 'mgmt-input college-search-input';
 
+  const isCustomMode = allowOther && value === '__OTHER__';
+
   return (
-    <div className="college-search-root" ref={containerRef}>
+    <div className={`college-search-root college-search-variant-${variant}`} ref={containerRef}>
       <div className="college-search-input-wrap">
+        <svg
+          className="college-search-bar-icon"
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <circle cx="8.75" cy="8.75" r="5.5" stroke="currentColor" strokeWidth="1.7" />
+          <path
+            d="M13 13l3.75 3.75"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          />
+        </svg>
         <input
           ref={inputRef}
           id={id}
-          type="text"
+          type="search"
           className={inputClass}
           value={query}
           onChange={handleInputChange}
           onFocus={() => {
             if (disabled) return;
             setOpen(true);
-            if (
-              (selectedCollege && query === formatCollegeDisplay(selectedCollege)) ||
-              (value === '__OTHER__' && query === 'Others')
-            ) {
+            if (selectedCollege && query === formatCollegeDisplay(selectedCollege)) {
               setQuery('');
             }
           }}
@@ -294,8 +304,10 @@ export default function CollegeSearchSelect({
           }}
           onKeyDown={handleKeyDown}
           placeholder={
-            loading && colleges.length === 0
-              ? 'Loading institutions (or type / pick Others)...'
+            isCustomMode
+              ? 'Search college to switch from custom...'
+              : loading && colleges.length === 0
+              ? 'Loading institutions...'
               : placeholder
           }
           disabled={disabled}
@@ -312,7 +324,7 @@ export default function CollegeSearchSelect({
             className="college-search-clear-btn"
             onClick={handleClearInput}
             aria-label="Clear selected college"
-            title="Clear search"
+            title="Clear selection"
           >
             &times;
           </button>
@@ -323,7 +335,7 @@ export default function CollegeSearchSelect({
         <ul ref={dropdownRef} className="college-search-dropdown" role="listbox">
           {loading && colleges.length === 0 && (
             <li className="college-search-empty">
-              Loading participating institutions...
+              Loading institutions...
             </li>
           )}
 
@@ -396,13 +408,23 @@ export default function CollegeSearchSelect({
         </ul>
       )}
 
-      {allowOther && value === '__OTHER__' && onCustomChange && (
+      {isCustomMode && onCustomChange && (
         <div className="college-search-custom-wrap">
+          <div className="college-search-custom-head">
+            <span>Custom Institution Name *</span>
+            <button
+              type="button"
+              className="college-search-switch-btn"
+              onClick={handleClearInput}
+            >
+              Back to list
+            </button>
+          </div>
           <input
             ref={customInputRef}
             id={customInputId}
             type="text"
-            className={variant === 'auth' ? 'auth-line-input' : 'mgmt-input'}
+            className="college-search-custom-input"
             placeholder={customPlaceholder}
             value={customValue}
             onChange={(e) => onCustomChange(e.target.value)}

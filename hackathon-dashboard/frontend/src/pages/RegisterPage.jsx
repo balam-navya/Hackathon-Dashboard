@@ -566,7 +566,7 @@ export default function RegisterPage() {
                         customPlaceholder="Enter your full college / institution name"
                         allowOther
                         otherLabel="Others (Enter Your College Name)"
-                        placeholder="Search college name or code letter by letter..."
+                        placeholder="Search college or institution..."
                         loading={collegesLoading}
                         required
                         variant="auth"
