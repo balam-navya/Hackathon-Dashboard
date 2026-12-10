@@ -960,8 +960,8 @@ class MongoDataStore {
     if (
       scopeOrUser &&
       typeof scopeOrUser === 'object' &&
-      scopeOrUser.role === ROLES.TPO &&
-      scopeOrUser.collegeId === collegeId
+      (scopeOrUser.role === ROLES.SUPER_ADMIN ||
+        (scopeOrUser.role === ROLES.TPO && scopeOrUser.collegeId === collegeId))
     ) {
       return customCols.find((c) => c.id === collegeId) || null;
     }

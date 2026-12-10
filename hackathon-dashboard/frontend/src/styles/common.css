@@ -1944,15 +1944,13 @@ code {
 
 .mgmt-select,
 .mgmt-input {
-  width: 100%;
-  box-sizing: border-box;
-  height: 42px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1.5px solid #CBD5E1;
+  height: 40px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
   background-color: var(--surface-white);
   color: var(--text-primary);
-  font-size: 13.5px;
+  font-size: 13px;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
@@ -1961,6 +1959,17 @@ code {
   outline: none;
   border-color: var(--accent-primary);
   box-shadow: 0 0 0 3px rgba(91, 63, 217, 0.12);
+}
+
+.mgmt-modal .mgmt-select,
+.mgmt-modal .mgmt-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 42px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #CBD5E1;
+  font-size: 13.5px;
 }
 
 .mgmt-subtext {
@@ -2077,6 +2086,23 @@ code {
 .mgmt-meta-grid strong {
   color: var(--text-primary);
   word-break: break-word;
+}
+
+.mgmt-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background-color: #F8FAFC;
+  border: 1px solid #E2E8F0;
+}
+
+.mgmt-readonly-input {
+  background-color: #F8FAFC !important;
+  color: var(--text-secondary) !important;
+  cursor: default;
 }
 
 .mgmt-checkbox-row {

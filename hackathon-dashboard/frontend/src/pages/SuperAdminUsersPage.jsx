@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, formatDateTime } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Layout from '../components/Layout';
 import PaginationBar from '../components/PaginationBar';
 import SearchInputBox from '../components/SearchInputBox';
-import CollegeSearchSelect from '../components/CollegeSearchSelect';
 import { useSmoothSearch } from '../hooks/useSmoothSearch';
 
 const ROLE_OPTIONS = [
@@ -17,6 +17,7 @@ const ROLE_OPTIONS = [
 export default function SuperAdminUsersPage() {
   const { user: currentUser } = useAuth();
   const { showToast } = useToast();
+  const navigate = useNavigate();
 
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -46,6 +47,7 @@ export default function SuperAdminUsersPage() {
   const [inspectUser, setInspectUser] = useState(null);
   const [editForm, setEditForm] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [sendingInvite, setSendingInvite] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -121,7 +123,6 @@ export default function SuperAdminUsersPage() {
       phone: item.phone || '',
       role: item.role || 'TPO',
       collegeId: item.collegeId || '',
-      customCollegeName: '',
       isActive: Boolean(item.isActive),
       accountActivated: Boolean(item.accountActivated),
       reset2fa: false
@@ -131,18 +132,22 @@ export default function SuperAdminUsersPage() {
   async function handleSaveUser(e) {
     e.preventDefault();
     if (!inspectUser || !editForm) return;
-    if (
-      editForm.role !== 'Admin' &&
-      editForm.role !== 'Super Admin' &&
-      editForm.collegeId === '__OTHER__' &&
-      (editForm.customCollegeName || '').trim().length < 3
-    ) {
-      showToast('Please enter the full college / institution name (at least 3 characters).', 'error');
-      return;
-    }
     setSaving(true);
     try {
-      const res = await api.updateSuperAdminUser(inspectUser.email, editForm);
+      const payload = {
+        fullName: editForm.fullName,
+        phone: editForm.phone,
+        role: editForm.role,
+        isActive: editForm.isActive,
+        accountActivated: editForm.accountActivated,
+        reset2fa: editForm.reset2fa
+      };
+      if (editForm.role === 'Admin' || editForm.role === 'Super Admin') {
+        payload.collegeId = null;
+      } else if (!inspectUser.collegeId && editForm.collegeId) {
+        payload.collegeId = editForm.collegeId;
+      }
+      const res = await api.updateSuperAdminUser(inspectUser.email, payload);
       showToast(`Updated account for ${res.user.email}.`);
       setInspectUser(null);
       setEditForm(null);
@@ -151,6 +156,43 @@ export default function SuperAdminUsersPage() {
       showToast(err.message || 'Unable to update user account.', 'error');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleSendSingleInvite() {
+    if (!inspectUser || sendingInvite) return;
+    setSendingInvite(true);
+    try {
+      const res = await api.sendMailInvitations({ emails: [inspectUser.email] });
+      if (res?.sentCount > 0) {
+        showToast(`Invitation sent to ${inspectUser.email}.`);
+        setInspectUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                invitationSent: true,
+                invitationSentAt: new Date().toISOString()
+              }
+            : prev
+        );
+        await fetchUsers({ silent: true });
+      } else {
+        const failReason = res?.failed?.[0]?.reason || 'Unable to send invitation.';
+        showToast(failReason, 'error');
+      }
+    } catch (err) {
+      showToast(err.message || 'Unable to send invitation.', 'error');
+    } finally {
+      setSendingInvite(false);
+    }
+  }
+
+  async function handleCopyEmail(emailText) {
+    try {
+      await navigator.clipboard.writeText(emailText);
+      showToast(`Copied ${emailText}`);
+    } catch (_err) {
+      showToast('Unable to copy email automatically.', 'error');
     }
   }
 
@@ -492,8 +534,8 @@ export default function SuperAdminUsersPage() {
                 <strong>{inspectUser.source}</strong>
               </div>
               <div>
-                <span>Created</span>
-                <strong>{formatDateTime(inspectUser.createdAt)}</strong>
+                <span>Access Scope</span>
+                <strong>{inspectUser.accessScopeLabel || inspectUser.role}</strong>
               </div>
               <div>
                 <span>Last Login</span>
@@ -503,12 +545,64 @@ export default function SuperAdminUsersPage() {
               </div>
               <div>
                 <span>Invitation</span>
-                <strong>{inspectUser.invitationSent ? 'Sent' : 'Not Sent'}</strong>
+                <strong>
+                  {inspectUser.invitationSent
+                    ? `Sent${inspectUser.invitationSentAt ? ` · ${formatDateTime(inspectUser.invitationSentAt)}` : ''}`
+                    : 'Not Sent'}
+                </strong>
               </div>
               <div>
                 <span>2FA Authenticator</span>
                 <strong>{inspectUser.totpEnabled ? 'Enabled' : 'Not Linked'}</strong>
               </div>
+              <div>
+                <span>Created</span>
+                <strong>{formatDateTime(inspectUser.createdAt)}</strong>
+              </div>
+              <div>
+                <span>Last Updated</span>
+                <strong>{formatDateTime(inspectUser.updatedAt)}</strong>
+              </div>
+            </div>
+
+            <div className="mgmt-quick-actions" aria-label="Quick Account Actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => handleCopyEmail(inspectUser.email)}
+              >
+                Copy Email
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={sendingInvite || !inspectUser.isActive}
+                title={
+                  !inspectUser.isActive
+                    ? 'Activate account access first to send an invitation'
+                    : 'Send or resend portal invitation link'
+                }
+                onClick={handleSendSingleInvite}
+              >
+                {sendingInvite
+                  ? 'Sending Invite...'
+                  : inspectUser.invitationSent
+                  ? 'Resend Invitation'
+                  : 'Send Invitation'}
+              </button>
+              {inspectUser.collegeId && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    const targetCol = inspectUser.collegeId;
+                    setInspectUser(null);
+                    navigate(`/colleges/${encodeURIComponent(targetCol)}`);
+                  }}
+                >
+                  View Institution Profile
+                </button>
+              )}
             </div>
 
             <form onSubmit={handleSaveUser} className="mgmt-modal-form">
@@ -550,28 +644,29 @@ export default function SuperAdminUsersPage() {
               </label>
 
               {editForm.role !== 'Admin' && editForm.role !== 'Super Admin' && (
-                <label className="mgmt-field-label" htmlFor="superEditCollegeSearch">
-                  Institution
-                  <CollegeSearchSelect
-                    id="superEditCollegeSearch"
-                    colleges={colleges}
-                    value={editForm.collegeId}
-                    onChange={(val) =>
-                      setEditForm((p) => ({
-                        ...p,
-                        collegeId: val,
-                        customCollegeName: val === '__OTHER__' ? p.customCollegeName : ''
-                      }))
-                    }
-                    customValue={editForm.customCollegeName || ''}
-                    onCustomChange={(val) =>
-                      setEditForm((p) => ({ ...p, customCollegeName: val }))
-                    }
-                    customPlaceholder="Type full college / institution name to assign"
-                    allowOther
-                    otherLabel="Others (Not listed — enter college name)"
-                    placeholder="Search college or institution..."
-                  />
+                <label className="mgmt-field-label">
+                  Assigned Institution
+                  {inspectUser.collegeId || inspectUser.collegeName ? (
+                    <input
+                      type="text"
+                      className="mgmt-input mgmt-readonly-input"
+                      value={`${inspectUser.collegeCode ? `${inspectUser.collegeCode} · ` : ''}${inspectUser.collegeName || inspectUser.collegeId}`}
+                      readOnly
+                    />
+                  ) : (
+                    <select
+                      className="mgmt-input"
+                      value={editForm.collegeId}
+                      onChange={(e) => setEditForm((p) => ({ ...p, collegeId: e.target.value }))}
+                    >
+                      <option value="">Unassigned</option>
+                      {colleges.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.code} · {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </label>
               )}
 
