@@ -9,7 +9,11 @@ function clearResponseCache() {
   inFlightRequests.clear();
 }
 
-function cachedGet(key, endpoint, { refresh = false, ttlMs = DEFAULT_CACHE_TTL_MS, scoped = true } = {}) {
+function cachedGet(
+  key,
+  endpoint,
+  { refresh = false, ttlMs = DEFAULT_CACHE_TTL_MS, scoped = true, signal = null } = {}
+) {
   const authToken = scoped ? getStoredAuthToken() || 'cookie-session' : 'public';
   const cacheKey = `${authToken}:${key}`;
   const cached = responseCache.get(cacheKey);
@@ -17,11 +21,11 @@ function cachedGet(key, endpoint, { refresh = false, ttlMs = DEFAULT_CACHE_TTL_M
   if (!refresh && cached && Date.now() - cached.cachedAt < ttlMs) {
     return Promise.resolve(cached.data);
   }
-  if (!refresh && inFlightRequests.has(cacheKey)) {
+  if (!refresh && !signal && inFlightRequests.has(cacheKey)) {
     return inFlightRequests.get(cacheKey);
   }
 
-  const request = apiRequest(endpoint)
+  const request = apiRequest(endpoint, signal ? { signal } : {})
     .then((data) => {
       if (!scoped || (getStoredAuthToken() || 'cookie-session') === authToken) {
         responseCache.set(cacheKey, { data, cachedAt: Date.now() });
@@ -40,6 +44,12 @@ function cachedGet(key, endpoint, { refresh = false, ttlMs = DEFAULT_CACHE_TTL_M
 
   inFlightRequests.set(cacheKey, request);
   return request;
+}
+
+async function mutatingRequest(endpoint, options = {}) {
+  const res = await apiRequest(endpoint, options);
+  clearResponseCache();
+  return res;
 }
 
 export function getStoredAuthToken() {
@@ -258,12 +268,10 @@ export const api = {
     apiRequest(`/students/${encodeURIComponent(id)}`),
   getColleges: (params = {}, requestOptions = {}) => {
     const qs = buildQueryString(params);
-    if (requestOptions?.signal) {
-      return apiRequest(`/colleges${qs}`, requestOptions);
-    }
     return cachedGet(`colleges:${qs}`, `/colleges${qs}`, {
       refresh: params?.refresh === '1',
-      ttlMs: 60000
+      ttlMs: 60000,
+      signal: requestOptions?.signal || null
     });
   },
   getCollegeById: (id, { refresh = false } = {}) => {
@@ -282,53 +290,64 @@ export const api = {
       { refresh, ttlMs: 30000 }
     );
   },
-  deleteAdminCollege: async (id) => {
-    const res = await apiRequest(`/admin/colleges/${encodeURIComponent(id)}`, {
+  deleteAdminCollege: (id) =>
+    mutatingRequest(`/admin/colleges/${encodeURIComponent(id)}`, {
       method: 'DELETE'
+    }),
+  getAdminMails: (params = {}, requestOptions = {}) => {
+    const { refresh, ...query } = params;
+    const qs = buildQueryString(query);
+    return cachedGet(`admin:mails:${qs}`, `/admin/mails${qs}`, {
+      refresh: Boolean(refresh === '1' || refresh === true || requestOptions?.refresh),
+      ttlMs: 20000,
+      signal: requestOptions?.signal || null
     });
-    clearResponseCache();
-    return res;
   },
-  getAdminMails: (params = {}, requestOptions = {}) =>
-    apiRequest(`/admin/mails${buildQueryString(params)}`, requestOptions),
   addSingleMail: (payload) =>
-    apiRequest('/admin/mails', {
+    mutatingRequest('/admin/mails', {
       method: 'POST',
       body: payload
     }),
   addBulkMails: (payload) =>
-    apiRequest('/admin/mails/bulk', {
+    mutatingRequest('/admin/mails/bulk', {
       method: 'POST',
       body: payload
     }),
   deleteAdminMails: (payload) =>
-    apiRequest('/admin/mails', {
+    mutatingRequest('/admin/mails', {
       method: 'DELETE',
       body: payload
     }),
   sendMailInvitations: (payload) =>
-    apiRequest('/admin/mails/send-invitation', {
+    mutatingRequest('/admin/mails/send-invitation', {
       method: 'POST',
       body: payload
     }),
   setMailAccess: (idOrEmail, isActive) =>
-    apiRequest(`/admin/mails/${encodeURIComponent(idOrEmail)}/access`, {
+    mutatingRequest(`/admin/mails/${encodeURIComponent(idOrEmail)}/access`, {
       method: 'PATCH',
       body: { isActive }
     }),
-  getSuperAdminUsers: (params = {}, requestOptions = {}) =>
-    apiRequest(`/super-admin/users${buildQueryString(params)}`, requestOptions),
+  getSuperAdminUsers: (params = {}, requestOptions = {}) => {
+    const { refresh, ...query } = params;
+    const qs = buildQueryString(query);
+    return cachedGet(`super-admin:users:${qs}`, `/super-admin/users${qs}`, {
+      refresh: Boolean(refresh === '1' || refresh === true || requestOptions?.refresh),
+      ttlMs: 20000,
+      signal: requestOptions?.signal || null
+    });
+  },
   updateSuperAdminUser: (idOrEmail, payload) =>
-    apiRequest(`/super-admin/users/${encodeURIComponent(idOrEmail)}`, {
+    mutatingRequest(`/super-admin/users/${encodeURIComponent(idOrEmail)}`, {
       method: 'PATCH',
       body: payload
     }),
   deleteSuperAdminUser: (idOrEmail) =>
-    apiRequest(`/super-admin/users/${encodeURIComponent(idOrEmail)}`, {
+    mutatingRequest(`/super-admin/users/${encodeURIComponent(idOrEmail)}`, {
       method: 'DELETE'
     }),
   bulkDeleteSuperAdminUsers: (payload) =>
-    apiRequest('/super-admin/users', {
+    mutatingRequest('/super-admin/users', {
       method: 'DELETE',
       body: payload
     })

@@ -108,31 +108,64 @@ async function getAllLookupColleges(actingUser = null) {
   return merged;
 }
 
-function resolveCollegeFromList(rawRef, colleges = []) {
-  const ref = String(rawRef || '').trim();
-  if (!ref) return null;
-  const refLower = ref.toLowerCase();
-  const refKey = normalizeCollegeNameKey(ref);
-  return (
-    colleges.find(
-      (c) =>
-        c.id.toLowerCase() === refLower ||
-        (Array.isArray(c.aliasIds) && c.aliasIds.some((aid) => aid.toLowerCase() === refLower)) ||
-        c.code.toLowerCase() === refLower ||
-        c.name.toLowerCase() === refLower ||
-        c.shortName.toLowerCase() === refLower ||
-        (refKey &&
-          (normalizeCollegeNameKey(c.name) === refKey ||
-            normalizeCollegeNameKey(c.shortName) === refKey))
-    ) || null
-  );
+function buildCollegeIndex(colleges = []) {
+  const byId = new Map();
+  const byLowerRef = new Map();
+  const byNameKey = new Map();
+
+  for (const c of colleges) {
+    if (!c) continue;
+    if (c.id && !byId.has(c.id)) {
+      byId.set(c.id, c);
+    }
+    const directRefs = [
+      c.id,
+      c.code,
+      c.name,
+      c.shortName,
+      ...(Array.isArray(c.aliasIds) ? c.aliasIds : [])
+    ];
+    for (const ref of directRefs) {
+      const clean = String(ref || '').trim().toLowerCase();
+      if (clean && !byLowerRef.has(clean)) {
+        byLowerRef.set(clean, c);
+      }
+    }
+    for (const rawName of [c.name, c.shortName]) {
+      const nk = normalizeCollegeNameKey(rawName);
+      if (nk && !byNameKey.has(nk)) {
+        byNameKey.set(nk, c);
+      }
+    }
+  }
+
+  return { byId, byLowerRef, byNameKey };
 }
 
-function formatUserAccount(doc, collegesById = new Map(), colleges = []) {
+function resolveCollegeFromIndex(rawRef, collegeIndex) {
+  const ref = String(rawRef || '').trim();
+  if (!ref || !collegeIndex) return null;
+  const direct = collegeIndex.byId.get(ref);
+  if (direct) return direct;
+  const byLower = collegeIndex.byLowerRef.get(ref.toLowerCase());
+  if (byLower) return byLower;
+  const nk = normalizeCollegeNameKey(ref);
+  return nk ? collegeIndex.byNameKey.get(nk) || null : null;
+}
+
+function resolveCollegeFromList(rawRef, colleges = []) {
+  return resolveCollegeFromIndex(rawRef, buildCollegeIndex(colleges));
+}
+
+function formatUserAccount(doc, collegesByIdOrIndex = new Map(), colleges = []) {
   const email = String(doc.email || '').trim().toLowerCase();
+  const ref = doc.collegeId || doc.customCollegeName || '';
   const matchedCollege =
-    (doc.collegeId ? collegesById.get(doc.collegeId) : null) ||
-    resolveCollegeFromList(doc.collegeId || doc.customCollegeName, colleges);
+    collegesByIdOrIndex && collegesByIdOrIndex.byId
+      ? resolveCollegeFromIndex(doc.collegeId, collegesByIdOrIndex) ||
+        resolveCollegeFromIndex(doc.customCollegeName, collegesByIdOrIndex)
+      : (doc.collegeId ? collegesByIdOrIndex.get(doc.collegeId) : null) ||
+        resolveCollegeFromList(ref, colleges);
   const isActive = doc.isActive !== false;
   const totpEnabled = Boolean(doc.totpEnabled);
   const loginCount = Number(doc.loginCount || 0);
@@ -186,11 +219,13 @@ async function listManagedUsers({
     getDashboardCollection('users'),
     getAllLookupColleges()
   ]);
-  const docs = await usersCol.find({}).toArray();
-  const collegesById = new Map(colleges.map((c) => [c.id, c]));
+  const docs = await usersCol
+    .find({}, { projection: { totpSecret: 0, invitationTokenHash: 0 }, batchSize: 1000 })
+    .toArray();
+  const collegeIndex = buildCollegeIndex(colleges);
 
   const formatted = docs
-    .map((doc) => formatUserAccount(doc, collegesById, colleges))
+    .map((doc) => formatUserAccount(doc, collegeIndex, colleges))
     .sort((a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || ''));
 
   const searchRaw = String(search || '').trim();

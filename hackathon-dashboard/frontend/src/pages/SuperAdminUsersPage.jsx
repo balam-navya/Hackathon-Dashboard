@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, formatDateTime } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -6,7 +6,7 @@ import { useToast } from '../context/ToastContext';
 import Layout from '../components/Layout';
 import PaginationBar from '../components/PaginationBar';
 import SearchInputBox from '../components/SearchInputBox';
-import { useSmoothSearch } from '../hooks/useSmoothSearch';
+import { useManagedDirectory } from '../hooks/useManagedDirectory';
 
 const ROLE_OPTIONS = [
   'Super Admin',
@@ -19,29 +19,32 @@ export default function SuperAdminUsersPage() {
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const [roleFilter, setRoleFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [page, setPage] = useState(1);
-
   const {
+    hasData,
+    items,
+    pagination,
+    summary,
+    loading,
+    searching,
+    error,
     searchInput,
     setSearchInput,
-    search,
     clearSearch,
     flushSearch,
-    isTyping,
-    nextAbortSignal
-  } = useSmoothSearch({
-    delayMs: 220,
-    onSearchChange: () => setPage(1)
+    roleFilter,
+    setRoleFilter,
+    statusFilter,
+    setStatusFilter,
+    page,
+    setPage,
+    refresh: fetchUsers
+  } = useManagedDirectory({
+    fetchFn: api.getSuperAdminUsers,
+    pageSize: 20,
+    fallbackErrorMessage: 'Unable to load user accounts.'
   });
 
-  const [data, setData] = useState(null);
   const [colleges, setColleges] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [searching, setSearching] = useState(false);
-  const [error, setError] = useState('');
-  const hasDataRef = useRef(false);
 
   const [selectedIds, setSelectedIds] = useState([]);
   const [inspectUser, setInspectUser] = useState(null);
@@ -71,50 +74,6 @@ export default function SuperAdminUsersPage() {
           .catch(() => {});
       });
   }, []);
-
-  const fetchUsers = useCallback(
-    async ({ silent = false } = {}) => {
-      const signal = silent ? undefined : nextAbortSignal();
-      if (!silent) {
-        if (!hasDataRef.current) {
-          setLoading(true);
-        } else {
-          setSearching(true);
-        }
-        setError('');
-      }
-      try {
-        const res = await api.getSuperAdminUsers(
-          {
-            search,
-            role: roleFilter !== 'all' ? roleFilter : '',
-            status: statusFilter !== 'all' ? statusFilter : '',
-            page,
-            limit: 20
-          },
-          signal ? { signal } : {}
-        );
-        if (signal?.aborted) return;
-        hasDataRef.current = true;
-        setData(res);
-      } catch (err) {
-        if (err?.name === 'AbortError' || signal?.aborted) return;
-        if (!silent) {
-          setError(err.message || 'Unable to load user accounts.');
-        }
-      } finally {
-        if (!silent && !signal?.aborted) {
-          setLoading(false);
-          setSearching(false);
-        }
-      }
-    },
-    [search, roleFilter, statusFilter, page, nextAbortSignal]
-  );
-
-  useEffect(() => {
-    fetchUsers();
-  }, [fetchUsers]);
 
   function openInspector(item) {
     setInspectUser(item);
@@ -151,7 +110,7 @@ export default function SuperAdminUsersPage() {
       showToast(`Updated account for ${res.user.email}.`);
       setInspectUser(null);
       setEditForm(null);
-      await fetchUsers({ silent: true });
+      await fetchUsers({ silent: true, force: true });
     } catch (err) {
       showToast(err.message || 'Unable to update user account.', 'error');
     } finally {
@@ -175,7 +134,7 @@ export default function SuperAdminUsersPage() {
               }
             : prev
         );
-        await fetchUsers({ silent: true });
+        await fetchUsers({ silent: true, force: true });
       } else {
         const failReason = res?.failed?.[0]?.reason || 'Unable to send invitation.';
         showToast(failReason, 'error');
@@ -210,7 +169,7 @@ export default function SuperAdminUsersPage() {
       }
       setDeleteTarget(null);
       setInspectUser(null);
-      await fetchUsers({ silent: true });
+      await fetchUsers({ silent: true, force: true });
     } catch (err) {
       showToast(err.message || 'Unable to delete user account.', 'error');
     } finally {
@@ -226,14 +185,12 @@ export default function SuperAdminUsersPage() {
           ? `Restored access for ${item.email}.`
           : `Removed access for ${item.email}.`
       );
-      await fetchUsers({ silent: true });
+      await fetchUsers({ silent: true, force: true });
     } catch (err) {
       showToast(err.message || 'Unable to change access.', 'error');
     }
   }
 
-  const items = data?.items || [];
-  const summary = data?.summary || {};
   const selectableEmails = items.filter((u) => u.email !== currentUser?.email).map((u) => u.email);
   const allSelected =
     selectableEmails.length > 0 && selectableEmails.every((em) => selectedIds.includes(em));
@@ -242,7 +199,7 @@ export default function SuperAdminUsersPage() {
     <Layout
       title="Super Admin · User Control"
       subtitle="Full visibility and control over all registered accounts, roles, 2FA status, access, and permanent deletion"
-      onRefresh={() => fetchUsers()}
+      onRefresh={() => fetchUsers({ force: true })}
       backTo="/dashboard"
       backLabel="Back to Dashboard Overview"
     >
@@ -306,7 +263,7 @@ export default function SuperAdminUsersPage() {
             onChange={setSearchInput}
             onClear={clearSearch}
             onSubmit={flushSearch}
-            searching={searching || isTyping}
+            searching={searching}
             placeholder="Search name, email, phone, college, user ID..."
             ariaLabel="Search user accounts"
             style={{ flex: '1 1 260px' }}
@@ -352,13 +309,13 @@ export default function SuperAdminUsersPage() {
           </div>
         )}
 
-        {loading && !data && (
+        {loading && !hasData && (
           <div className="loading-state">
             <span className="spinner" /> Loading user accounts...
           </div>
         )}
 
-        {data && (
+        {hasData && (
           <>
             <div className="table-wrapper">
               <table className="data-table">
@@ -404,7 +361,7 @@ export default function SuperAdminUsersPage() {
                       const isSelf = item.email === currentUser?.email;
                       const isSelected = selectedIds.includes(item.email);
                       const serialNo =
-                        ((data?.pagination?.page || page) - 1) * (data?.pagination?.limit || 20) +
+                        ((pagination?.page || page) - 1) * (pagination?.limit || 20) +
                         idx +
                         1;
                       return (
@@ -503,7 +460,7 @@ export default function SuperAdminUsersPage() {
               </table>
             </div>
 
-            <PaginationBar pagination={data.pagination} onPageChange={setPage} />
+            <PaginationBar pagination={pagination} onPageChange={setPage} />
           </>
         )}
       </section>

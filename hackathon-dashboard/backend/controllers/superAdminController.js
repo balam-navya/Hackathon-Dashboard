@@ -4,7 +4,7 @@ const { sendSuccess } = require('../utils/responseUtils');
 
 async function listUsers(req, res, next) {
   try {
-    const { page, limit } = parsePagination(req.query, 25, 100);
+    const { page, limit } = parsePagination(req.query, 25, 1000);
     const data = await userManagementService.listManagedUsers({
       search: req.query.search || '',
       role: req.query.role || '',

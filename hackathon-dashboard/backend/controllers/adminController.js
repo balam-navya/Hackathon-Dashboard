@@ -57,7 +57,7 @@ async function registerPortalUser(req, res, next) {
 
 async function listMails(req, res, next) {
   try {
-    const { page, limit } = parsePagination(req.query, 25, 100);
+    const { page, limit } = parsePagination(req.query, 25, 1000);
     const data = await userManagementService.listManagedUsers({
       search: req.query.search || '',
       role: req.query.role || '',

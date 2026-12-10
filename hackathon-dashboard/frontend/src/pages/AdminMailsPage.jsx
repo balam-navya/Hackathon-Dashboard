@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api, formatDateTime } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -6,7 +6,7 @@ import Layout from '../components/Layout';
 import PaginationBar from '../components/PaginationBar';
 import SearchInputBox from '../components/SearchInputBox';
 import CollegeSearchSelect from '../components/CollegeSearchSelect';
-import { useSmoothSearch } from '../hooks/useSmoothSearch';
+import { useManagedDirectory } from '../hooks/useManagedDirectory';
 
 function readFileAsBase64(file) {
   return new Promise((resolve, reject) => {
@@ -21,29 +21,32 @@ export default function AdminMailsPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
 
-  const [roleFilter, setRoleFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [page, setPage] = useState(1);
-
   const {
+    hasData,
+    items,
+    pagination,
+    summary,
+    loading,
+    searching,
+    error,
     searchInput,
     setSearchInput,
-    search,
     clearSearch,
     flushSearch,
-    isTyping,
-    nextAbortSignal
-  } = useSmoothSearch({
-    delayMs: 220,
-    onSearchChange: () => setPage(1)
+    roleFilter,
+    setRoleFilter,
+    statusFilter,
+    setStatusFilter,
+    page,
+    setPage,
+    refresh: fetchMails
+  } = useManagedDirectory({
+    fetchFn: api.getAdminMails,
+    pageSize: 15,
+    fallbackErrorMessage: 'Unable to load mail list.'
   });
 
-  const [data, setData] = useState(null);
   const [colleges, setColleges] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [searching, setSearching] = useState(false);
-  const [error, setError] = useState('');
-  const hasDataRef = useRef(false);
 
   // Delete Mail selection mode
   const [deleteMode, setDeleteMode] = useState(false);
@@ -93,60 +96,20 @@ export default function AdminMailsPage() {
       });
   }, [user?.role]);
 
-  const fetchMails = useCallback(
-    async ({ silent = false } = {}) => {
-      const signal = silent ? undefined : nextAbortSignal();
-      if (!silent) {
-        if (!hasDataRef.current) {
-          setLoading(true);
-        } else {
-          setSearching(true);
-        }
-        setError('');
-      }
-      try {
-        const res = await api.getAdminMails(
-          {
-            search,
-            role: roleFilter !== 'all' ? roleFilter : '',
-            status: statusFilter !== 'all' ? statusFilter : '',
-            page,
-            limit: 15
-          },
-          signal ? { signal } : {}
-        );
-        if (signal?.aborted) return;
-        hasDataRef.current = true;
-        setData(res);
-      } catch (err) {
-        if (err?.name === 'AbortError' || signal?.aborted) return;
-        if (!silent) {
-          setError(err.message || 'Unable to load mail list.');
-        }
-      } finally {
-        if (!silent && !signal?.aborted) {
-          setLoading(false);
-          setSearching(false);
-        }
-      }
-    },
-    [search, roleFilter, statusFilter, page, nextAbortSignal]
-  );
-
-  useEffect(() => {
-    fetchMails();
-  }, [fetchMails]);
-
   function toggleEmailSelection(email) {
     setSelectedEmails((prev) =>
       prev.includes(email) ? prev.filter((e) => e !== email) : [...prev, email]
     );
   }
 
+  function isRowModifiable(item) {
+    if (!item || item.email === user?.email) return false;
+    if (user?.role !== 'Super Admin' && item.role === 'Super Admin') return false;
+    return true;
+  }
+
   function toggleSelectAllVisible() {
-    const visibleSelectable = (data?.items || [])
-      .filter((item) => item.email !== user?.email)
-      .map((item) => item.email);
+    const visibleSelectable = items.filter(isRowModifiable).map((i) => i.email);
     const allSelected =
       visibleSelectable.length > 0 &&
       visibleSelectable.every((em) => selectedEmails.includes(em));
@@ -195,7 +158,7 @@ export default function AdminMailsPage() {
       setSingleCollegeId('');
       setSingleCustomCollegeName('');
       setSingleModalOpen(false);
-      await fetchMails({ silent: true });
+      await fetchMails({ silent: true, force: true });
     } catch (err) {
       showToast(err.message || 'Unable to add mail.', 'error');
     } finally {
@@ -221,7 +184,7 @@ export default function AdminMailsPage() {
       });
       setBulkSummary(res);
       showToast(`${res.addedCount} mail(s) added from Excel sheet.`);
-      await fetchMails({ silent: true });
+      await fetchMails({ silent: true, force: true });
     } catch (err) {
       showToast(err.message || 'Unable to import Excel sheet.', 'error');
     } finally {
@@ -238,7 +201,7 @@ export default function AdminMailsPage() {
       setSelectedEmails([]);
       setDeleteMode(false);
       setConfirmDeleteOpen(false);
-      await fetchMails({ silent: true });
+      await fetchMails({ silent: true, force: true });
     } catch (err) {
       showToast(err.message || 'Unable to delete selected mails.', 'error');
     } finally {
@@ -260,7 +223,7 @@ export default function AdminMailsPage() {
       } else {
         showToast(`Invitation sent to ${res.sentCount} mail(s).`);
       }
-      await fetchMails({ silent: true });
+      await fetchMails({ silent: true, force: true });
     } catch (err) {
       showToast(err.message || 'Unable to send invitation.', 'error');
     } finally {
@@ -278,7 +241,7 @@ export default function AdminMailsPage() {
           : `Access removed for ${item.email}.`
       );
       setAccessChangeTarget(null);
-      await fetchMails({ silent: true });
+      await fetchMails({ silent: true, force: true });
     } catch (err) {
       showToast(err.message || 'Unable to update access.', 'error');
     } finally {
@@ -286,9 +249,7 @@ export default function AdminMailsPage() {
     }
   }
 
-  const items = data?.items || [];
-  const summary = data?.summary || {};
-  const visibleSelectable = items.filter((i) => i.email !== user?.email).map((i) => i.email);
+  const visibleSelectable = items.filter(isRowModifiable).map((i) => i.email);
   const allVisibleSelected =
     visibleSelectable.length > 0 && visibleSelectable.every((em) => selectedEmails.includes(em));
 
@@ -296,7 +257,7 @@ export default function AdminMailsPage() {
     <Layout
       title="Mail & Access Management"
       subtitle="Add single or bulk Excel mails, send invitations, delete selected mails, and control portal access"
-      onRefresh={() => fetchMails()}
+      onRefresh={() => fetchMails({ force: true })}
       backTo="/dashboard"
       backLabel="Back to Dashboard Overview"
     >
@@ -406,7 +367,7 @@ export default function AdminMailsPage() {
             onChange={setSearchInput}
             onClear={clearSearch}
             onSubmit={flushSearch}
-            searching={searching || isTyping}
+            searching={searching}
             placeholder="Search mail, name, phone, college, or role..."
             ariaLabel="Search mail accounts"
             style={{ flex: '1 1 280px' }}
@@ -452,13 +413,13 @@ export default function AdminMailsPage() {
           </div>
         )}
 
-        {loading && !data && (
+        {loading && !hasData && (
           <div className="loading-state">
             <span className="spinner" /> Loading mail accounts...
           </div>
         )}
 
-        {data && (
+        {hasData && (
           <>
             <div className="table-wrapper">
               <table className="data-table">
@@ -492,10 +453,10 @@ export default function AdminMailsPage() {
                     </tr>
                   ) : (
                     items.map((item, idx) => {
-                      const isSelf = item.email === user?.email;
+                      const canModifyRow = isRowModifiable(item);
                       const isSelected = selectedEmails.includes(item.email);
                       const serialNo =
-                        ((data?.pagination?.page || page) - 1) * (data?.pagination?.limit || 15) +
+                        ((pagination?.page || page) - 1) * (pagination?.limit || 15) +
                         idx +
                         1;
                       return (
@@ -505,7 +466,7 @@ export default function AdminMailsPage() {
                               <input
                                 type="checkbox"
                                 className="compare-tick-checkbox"
-                                disabled={isSelf}
+                                disabled={!canModifyRow}
                                 checked={isSelected}
                                 onChange={() => toggleEmailSelection(item.email)}
                                 aria-label={`Select ${item.email} to delete`}
@@ -580,7 +541,7 @@ export default function AdminMailsPage() {
                                 className={`btn btn-sm ${
                                   item.isActive ? 'btn-danger-outline' : 'btn-primary'
                                 }`}
-                                disabled={isSelf || togglingEmail === item.email}
+                                disabled={!canModifyRow || togglingEmail === item.email}
                                 onClick={() =>
                                   item.isActive
                                     ? setAccessChangeTarget(item)
@@ -603,7 +564,7 @@ export default function AdminMailsPage() {
               </table>
             </div>
 
-            <PaginationBar pagination={data.pagination} onPageChange={setPage} />
+            <PaginationBar pagination={pagination} onPageChange={setPage} />
           </>
         )}
       </section>
