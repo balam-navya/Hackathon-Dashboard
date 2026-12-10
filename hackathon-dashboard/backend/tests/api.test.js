@@ -2636,3 +2636,78 @@ test('Invited TPO for any college (curated or overall 317 cluster2) completes in
     await mongoDataStore.refresh();
   }
 });
+
+test('Admin/Super Admin can add unlisted college via Others, invite TPO, and load public /auth/colleges', async () => {
+  const { generateTotpCode } = require('../utils/totpUtils');
+  const { cookie: adminCookie } = await loginAs('coordinator@test.local');
+
+  const addCustomRes = await apiFetch('/api/admin/mails', {
+    method: 'POST',
+    cookie: adminCookie,
+    body: {
+      email: 'custom.other.tpo@inst.edu',
+      fullName: 'Custom Others TPO',
+      phone: '9888877777',
+      role: 'TPO',
+      collegeId: '__OTHER__',
+      customCollegeName: 'Rayalaseema Future Tech Institute'
+    }
+  });
+  assert.equal(addCustomRes.status, 201);
+  assert.equal(addCustomRes.data.data.item.collegeName, 'Rayalaseema Future Tech Institute');
+
+  const inviteRes = await apiFetch('/api/admin/mails/send-invitation', {
+    method: 'POST',
+    cookie: adminCookie,
+    body: { emails: ['custom.other.tpo@inst.edu'] }
+  });
+  assert.equal(inviteRes.status, 200);
+  assert.equal(inviteRes.data.data.sentCount, 1);
+
+  const inviteEntry = [...capturedInvitations]
+    .reverse()
+    .find((entry) => entry.to === 'custom.other.tpo@inst.edu');
+  assert.ok(inviteEntry?.inviteToken);
+
+  const publicCols = await apiFetch('/api/auth/colleges');
+  assert.equal(publicCols.status, 200);
+  assert.ok(
+    publicCols.data.data.items.some((c) => c.name === 'Rayalaseema Future Tech Institute'),
+    'Custom college should be selectable in public registration search'
+  );
+
+  const details = await apiFetch(
+    `/api/auth/invite?token=${encodeURIComponent(inviteEntry.inviteToken)}`
+  );
+  assert.equal(details.status, 200);
+  assert.equal(details.data.data.collegeName, 'Rayalaseema Future Tech Institute');
+
+  const sendOtp = await apiFetch('/api/auth/register/send-otp', {
+    method: 'POST',
+    body: {
+      email: 'custom.other.tpo@inst.edu',
+      fullName: 'Custom Others TPO',
+      phone: '9888877777',
+      collegeId: details.data.data.collegeId,
+      inviteToken: inviteEntry.inviteToken
+    }
+  });
+  assert.equal(sendOtp.status, 200);
+
+  const otp = capturedSmtpOtps.get('custom.other.tpo@inst.edu');
+  const vOtp = await apiFetch('/api/auth/register/verify-otp', {
+    method: 'POST',
+    body: { email: 'custom.other.tpo@inst.edu', otp }
+  });
+  assert.equal(vOtp.status, 200);
+
+  const v2fa = await apiFetch('/api/auth/register/verify-2fa', {
+    method: 'POST',
+    body: {
+      email: 'custom.other.tpo@inst.edu',
+      code: generateTotpCode(vOtp.data.data.manualKey)
+    }
+  });
+  assert.equal(v2fa.status, 200);
+  assert.equal(v2fa.data.data.college.name, 'Rayalaseema Future Tech Institute');
+});

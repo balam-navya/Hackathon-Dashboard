@@ -112,14 +112,14 @@ async function sendViaResend({ to, subject, text, html }, attempt = 1) {
   return { sent: true, method: 'resend' };
 }
 
-async function dispatchEmail({ to, subject, text, html }) {
+async function dispatchEmail({ to, subject, text, html, priority = false }) {
   const resendReady = isResendConfigured();
   const smtpReady = isSmtpConfigured();
   if (!resendReady && !smtpReady) {
     return { sent: false, method: 'unconfigured' };
   }
 
-  return enqueueEmailTask(async () => {
+  const sendDirect = async () => {
     if (resendReady) {
       try {
         return await sendViaResend({ to, subject, text, html });
@@ -143,7 +143,12 @@ async function dispatchEmail({ to, subject, text, html }) {
     });
 
     return { sent: true, method: 'smtp' };
-  });
+  };
+
+  if (priority) {
+    return sendDirect();
+  }
+  return enqueueEmailTask(sendDirect);
 }
 
 async function sendOtpEmail({ to, fullName, role, otp, expiresInMinutes }) {
@@ -177,7 +182,7 @@ async function sendOtpEmail({ to, fullName, role, otp, expiresInMinutes }) {
       </div>
     `;
 
-  return dispatchEmail({ to, subject, text, html });
+  return dispatchEmail({ to, subject, text, html, priority: true });
 }
 
 async function sendInvitationEmail({
@@ -242,7 +247,7 @@ async function sendInvitationEmail({
       </div>
     `;
 
-  return dispatchEmail({ to, subject, text, html });
+  return dispatchEmail({ to, subject, text, html, priority: true });
 }
 
 module.exports = {

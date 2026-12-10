@@ -247,11 +247,59 @@ async function listManagedUsers({
   };
 }
 
+async function refreshUsersCache() {
+  if (typeof dataStore.refreshUsersOnly === 'function') {
+    await dataStore.refreshUsersOnly();
+  } else if (typeof dataStore.refresh === 'function') {
+    await dataStore.refresh();
+  }
+}
+
+async function resolveOrCreateCustomCollege(rawName, existingColleges = [], actingEmail = '') {
+  const cleanName = String(rawName || '').replace(/\s+/g, ' ').trim();
+  if (cleanName.length < 3) {
+    throw new AppError(
+      'Please enter the full college / institution name (at least 3 characters).',
+      400,
+      'CUSTOM_COLLEGE_REQUIRED'
+    );
+  }
+  const matched = resolveCollegeFromList(cleanName, existingColleges);
+  if (matched) {
+    return { college: matched, createdCustom: false };
+  }
+  const codeBase = cleanName.replace(/[^A-Za-z0-9]/g, '').slice(0, 6).toUpperCase();
+  const customDoc = normalizeCollegeDoc({
+    id: cleanName,
+    name: cleanName,
+    shortName: cleanName,
+    code: codeBase || 'INST',
+    type: 'Participating Institution'
+  });
+  const customCol = await getDashboardCollection('custom_colleges');
+  const now = new Date();
+  await customCol.updateOne(
+    { id: customDoc.id },
+    {
+      $set: {
+        ...customDoc,
+        isCustom: true,
+        addedBy: actingEmail || '',
+        updatedAt: now
+      },
+      $setOnInsert: { createdAt: now }
+    },
+    { upsert: true }
+  );
+  return { college: customDoc, createdCustom: true };
+}
+
 async function addSingleMail({
   email: rawEmail,
   fullName = '',
   phone = '',
   collegeId = '',
+  customCollegeName = '',
   role = ROLES.TPO,
   actingUser = null
 } = {}) {
@@ -304,10 +352,23 @@ async function addSingleMail({
 
   const colleges = await getAllLookupColleges(actingUser);
   let resolvedCollege = null;
-  if (String(collegeId || '').trim() && !isAdminRole) {
-    resolvedCollege = resolveCollegeFromList(collegeId, colleges);
-    if (!resolvedCollege) {
-      throw new AppError('Selected institution was not found.', 404, 'COLLEGE_NOT_FOUND');
+  let customCollegeUsed = '';
+  const selectedCollegeRef = String(collegeId || '').trim();
+  const typedCustom = String(customCollegeName || '').replace(/\s+/g, ' ').trim();
+  if (!isAdminRole) {
+    if (selectedCollegeRef === '__OTHER__' || (!selectedCollegeRef && typedCustom)) {
+      const { college } = await resolveOrCreateCustomCollege(
+        typedCustom,
+        colleges,
+        actingUser?.email || ''
+      );
+      resolvedCollege = college;
+      customCollegeUsed = college.name;
+    } else if (selectedCollegeRef) {
+      resolvedCollege = resolveCollegeFromList(selectedCollegeRef, colleges);
+      if (!resolvedCollege) {
+        throw new AppError('Selected institution was not found.', 404, 'COLLEGE_NOT_FOUND');
+      }
     }
   }
 
@@ -347,6 +408,7 @@ async function addSingleMail({
     phone: cleanPhone,
     role: normalizedRole,
     collegeId: assignedCollegeId,
+    customCollegeName: isAdminRole ? '' : customCollegeUsed || resolvedCollege?.name || '',
     designation: normalizedRole,
     isActive: true,
     invitationSent: false,
@@ -362,12 +424,13 @@ async function addSingleMail({
   };
 
   await usersCol.insertOne(doc);
-  if (typeof dataStore.refresh === 'function') {
-    await dataStore.refresh();
-  }
+  await refreshUsersCache();
 
-  const collegesById = new Map(colleges.map((c) => [c.id, c]));
-  return formatUserAccount(doc, collegesById, colleges);
+  const effectiveColleges = resolvedCollege && !colleges.some((c) => c.id === resolvedCollege.id)
+    ? [...colleges, resolvedCollege]
+    : colleges;
+  const collegesById = new Map(effectiveColleges.map((c) => [c.id, c]));
+  return formatUserAccount(doc, collegesById, effectiveColleges);
 }
 
 async function addBulkMails({
@@ -561,8 +624,8 @@ async function addBulkMails({
     );
   }
 
-  if ((docsToInsert.length > 0 || customCollegesToSave.length > 0) && typeof dataStore.refresh === 'function') {
-    await dataStore.refresh();
+  if (docsToInsert.length > 0 || customCollegesToSave.length > 0) {
+    await refreshUsersCache();
   }
 
   return {
@@ -646,8 +709,8 @@ async function deleteMails({ emails = [], ids = [], actingUser = null } = {}) {
     deleted.push(targetEmail);
   }
 
-  if (deleted.length > 0 && typeof dataStore.refresh === 'function') {
-    await dataStore.refresh();
+  if (deleted.length > 0) {
+    await refreshUsersCache();
   }
 
   return {
@@ -766,8 +829,8 @@ async function sendInvitations({ emails = [], onlyUnsent = false, portalUrl = ''
     }
   }
 
-  if (sentEmails.length > 0 && typeof dataStore.refresh === 'function') {
-    await dataStore.refresh();
+  if (sentEmails.length > 0) {
+    await refreshUsersCache();
   }
 
   return {
@@ -817,9 +880,7 @@ async function setUserAccess({ target, isActive, actingUser = null } = {}) {
     }
   }
 
-  if (typeof dataStore.refresh === 'function') {
-    await dataStore.refresh();
-  }
+  await refreshUsersCache();
 
   const updated = await usersCol.findOne({ email: targetEmail });
   const colleges = await getAllLookupColleges();
@@ -886,23 +947,35 @@ async function superAdminUpdateUser({ target, updates = {}, actingUser = null } 
     }
   }
 
-  if (updates.collegeId !== undefined) {
+  if (updates.collegeId !== undefined || updates.customCollegeName !== undefined) {
     const nextRole = patch.role || doc.role;
     if (!ADMIN_ROLES.includes(nextRole)) {
       const ref = String(updates.collegeId || '').trim();
-      if (!ref) {
-        throw new AppError(
-          `Please select an institution for ${nextRole} access.`,
-          400,
-          'COLLEGE_REQUIRED'
-        );
-      }
+      const typedCustom = String(updates.customCollegeName || '').replace(/\s+/g, ' ').trim();
       const colleges = await getAllLookupColleges(actingUser);
-      const resolved = resolveCollegeFromList(ref, colleges);
-      if (!resolved) {
-        throw new AppError('Selected college was not found.', 404, 'COLLEGE_NOT_FOUND');
+      if (ref === '__OTHER__' || (!ref && typedCustom)) {
+        const { college } = await resolveOrCreateCustomCollege(
+          typedCustom,
+          colleges,
+          actingUser?.email || ''
+        );
+        patch.collegeId = college.id;
+        patch.customCollegeName = college.name;
+      } else {
+        if (!ref) {
+          throw new AppError(
+            `Please select an institution for ${nextRole} access.`,
+            400,
+            'COLLEGE_REQUIRED'
+          );
+        }
+        const resolved = resolveCollegeFromList(ref, colleges);
+        if (!resolved) {
+          throw new AppError('Selected college was not found.', 404, 'COLLEGE_NOT_FOUND');
+        }
+        patch.collegeId = resolved.id;
+        patch.customCollegeName = resolved.name || '';
       }
-      patch.collegeId = resolved.id;
     }
   } else if (patch.role && !ADMIN_ROLES.includes(patch.role) && !doc.collegeId) {
     throw new AppError(
@@ -945,9 +1018,7 @@ async function superAdminUpdateUser({ target, updates = {}, actingUser = null } 
     }
   }
 
-  if (typeof dataStore.refresh === 'function') {
-    await dataStore.refresh();
-  }
+  await refreshUsersCache();
 
   const updated = await usersCol.findOne({ email: targetEmail });
   const colleges = await getAllLookupColleges();

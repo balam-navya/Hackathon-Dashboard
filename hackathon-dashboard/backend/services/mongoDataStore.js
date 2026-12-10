@@ -11,7 +11,7 @@ const {
   normalizeRole
 } = require('../config/mongoSchemaMap');
 
-const CACHE_TTL_MS = 60000;
+const CACHE_TTL_MS = 300000;
 const EXTERNAL_CLUSTER_KEYS = ['cluster1', 'cluster2', 'cluster3'];
 
 let cache = {
@@ -451,10 +451,89 @@ function buildStudentsList(
   return Array.from(byId.values());
 }
 
+function applyUserAllowlistRules(mergedUsers = []) {
+  const strictAllowlist =
+    typeof config.isStrictAdminAllowlistEnabled === 'function'
+      ? config.isStrictAdminAllowlistEnabled()
+      : false;
+  const users = [];
+  for (const u of mergedUsers) {
+    const email = String(u?.email || '').trim().toLowerCase();
+    if (!email) continue;
+    if (typeof config.isAllowedSuperAdminEmail === 'function' && config.isAllowedSuperAdminEmail(email)) {
+      users.push({
+        ...u,
+        role: ROLES.SUPER_ADMIN,
+        collegeId: null,
+        designation: 'Super Administrator'
+      });
+      continue;
+    }
+    if (typeof config.isAllowedAdminEmail === 'function' && config.isAllowedAdminEmail(email)) {
+      users.push({
+        ...u,
+        role: ROLES.ADMIN,
+        collegeId: null,
+        designation: 'System Administrator'
+      });
+      continue;
+    }
+    if (strictAllowlist && (u.role === ROLES.ADMIN || u.role === ROLES.SUPER_ADMIN)) {
+      if (u.collegeId) {
+        users.push({
+          ...u,
+          role: ROLES.TPO,
+          designation: 'TPO'
+        });
+      }
+      continue;
+    }
+    const normalizedUserRole = normalizeRole(u.role) || ROLES.TPO;
+    users.push({
+      ...u,
+      role: normalizedUserRole,
+      designation:
+        u.designation && !/^(principal|college representative)$/i.test(u.designation)
+          ? u.designation
+          : designationForRole(normalizedUserRole)
+    });
+  }
+  return users;
+}
+
+function buildEnvConfiguredUsers() {
+  return [
+    ...(config.superAdminEmails || []).map((email, idx) => ({
+      id: `USR-ENV-SUPERADMIN-${idx + 1}`,
+      fullName: 'Super Administrator',
+      email,
+      phone: '',
+      role: ROLES.SUPER_ADMIN,
+      collegeId: null,
+      designation: 'Super Administrator',
+      isActive: true,
+      totpEnabled: false,
+      totpSecret: ''
+    })),
+    ...(config.adminEmails || []).map((email, idx) => ({
+      id: `USR-ENV-ADMIN-${idx + 1}`,
+      fullName: 'System Administrator',
+      email,
+      phone: '',
+      role: ROLES.ADMIN,
+      collegeId: null,
+      designation: 'System Administrator',
+      isActive: true,
+      totpEnabled: false,
+      totpSecret: ''
+    }))
+  ];
+}
+
 async function safeFindAll(database, collectionName, projection = null) {
   if (!database || !collectionName) return { docs: [], ok: true };
   try {
-    const options = projection ? { projection } : undefined;
+    const options = projection ? { projection, batchSize: 1000 } : { batchSize: 1000 };
     const docs = await database.collection(collectionName).find({}, options).toArray();
     return { docs, ok: true };
   } catch (err) {
@@ -465,7 +544,13 @@ async function safeFindAll(database, collectionName, projection = null) {
 
 async function loadSnapshot(forceRefresh = false) {
   const now = Date.now();
-  if (!forceRefresh && cache.snapshot && now < cache.expiresAt) {
+  if (!forceRefresh && cache.snapshot) {
+    if (now < cache.expiresAt) {
+      return cache.snapshot;
+    }
+    if (!cache.inFlight) {
+      loadSnapshot(true).catch(() => {});
+    }
     return cache.snapshot;
   }
 
@@ -747,88 +832,21 @@ async function loadSnapshot(forceRefresh = false) {
 
     const collegeDerivedUsers = buildCollegeEmailUsers(allColleges);
 
-    const envConfiguredUsers = [
-      ...(config.superAdminEmails || []).map((email, idx) => ({
-        id: `USR-ENV-SUPERADMIN-${idx + 1}`,
-        fullName: 'Super Administrator',
-        email,
-        phone: '',
-        role: ROLES.SUPER_ADMIN,
-        collegeId: null,
-        designation: 'Super Administrator',
-        isActive: true,
-        totpEnabled: false,
-        totpSecret: ''
-      })),
-      ...(config.adminEmails || []).map((email, idx) => ({
-        id: `USR-ENV-ADMIN-${idx + 1}`,
-        fullName: 'System Administrator',
-        email,
-        phone: '',
-        role: ROLES.ADMIN,
-        collegeId: null,
-        designation: 'System Administrator',
-        isActive: true,
-        totpEnabled: false,
-        totpSecret: ''
-      }))
-    ];
+    const envConfiguredUsers = buildEnvConfiguredUsers();
 
     // Priority: dashboard accounts > external users > college record emails > env seed fallback
-    const mergedUsers = mergeUsersByEmail(
-      dashboardUsers,
+    const nonDashboardUsers = mergeUsersByEmail(
       externalUsers,
       collegeDerivedUsers,
       envConfiguredUsers
     );
-
-    const strictAllowlist =
-      typeof config.isStrictAdminAllowlistEnabled === 'function'
-        ? config.isStrictAdminAllowlistEnabled()
-        : false;
-    const users = [];
-    for (const u of mergedUsers) {
-      const email = String(u.email || '').trim().toLowerCase();
-      if (typeof config.isAllowedSuperAdminEmail === 'function' && config.isAllowedSuperAdminEmail(email)) {
-        users.push({
-          ...u,
-          role: ROLES.SUPER_ADMIN,
-          collegeId: null,
-          designation: 'Super Administrator'
-        });
-        continue;
-      }
-      if (typeof config.isAllowedAdminEmail === 'function' && config.isAllowedAdminEmail(email)) {
-        users.push({
-          ...u,
-          role: ROLES.ADMIN,
-          collegeId: null,
-          designation: 'System Administrator'
-        });
-        continue;
-      }
-      if (strictAllowlist && (u.role === ROLES.ADMIN || u.role === ROLES.SUPER_ADMIN)) {
-        if (u.collegeId) {
-          users.push({
-            ...u,
-            role: ROLES.TPO,
-            designation: 'TPO'
-          });
-        }
-        continue;
-      }
-      const normalizedUserRole = normalizeRole(u.role) || ROLES.TPO;
-      users.push({
-        ...u,
-        role: normalizedUserRole,
-        designation: u.designation && !/^(principal|college representative)$/i.test(u.designation)
-          ? u.designation
-          : designationForRole(normalizedUserRole)
-      });
-    }
+    const mergedUsers = mergeUsersByEmail(dashboardUsers, nonDashboardUsers);
+    const users = applyUserAllowlistRules(mergedUsers);
 
     const snapshot = {
       colleges,
+      allColleges,
+      nonDashboardUsers,
       customColleges: rawCustomColleges.map((d) => normalizeCollegeDoc(d)).filter(Boolean),
       users,
       registrations,
@@ -876,9 +894,44 @@ function resolveSnapshotScope(snapshot, scopeOrUser = null) {
 }
 
 class MongoDataStore {
+  async warmUp() {
+    return loadSnapshot(false);
+  }
+
   async refresh() {
     cache.expiresAt = 0;
     return loadSnapshot(true);
+  }
+
+  async refreshUsersOnly() {
+    if (!cache.snapshot) {
+      return null;
+    }
+    const dashboardDb = await db.getDb('dashboard');
+    if (!dashboardDb) {
+      return this.refresh();
+    }
+    const [dashUsersRes, customColsRes] = await Promise.all([
+      safeFindAll(dashboardDb, 'users'),
+      safeFindAll(dashboardDb, 'custom_colleges')
+    ]);
+    if (!dashUsersRes.ok || !customColsRes.ok) {
+      return this.refresh();
+    }
+    const lookupColleges =
+      cache.snapshot.allColleges || cache.snapshot.colleges || getCuratedColleges([]);
+    const dashboardUsers = dashUsersRes.docs
+      .map((doc) => normalizeUserDoc(doc, lookupColleges))
+      .filter(Boolean);
+    const merged = mergeUsersByEmail(
+      dashboardUsers,
+      cache.snapshot.nonDashboardUsers || buildEnvConfiguredUsers()
+    );
+    cache.snapshot.users = applyUserAllowlistRules(merged);
+    cache.snapshot.customColleges = customColsRes.docs
+      .map((d) => normalizeCollegeDoc(d))
+      .filter(Boolean);
+    return cache.snapshot;
   }
 
   async resolveScopeForUser(scopeOrUser = null) {
@@ -945,13 +998,57 @@ class MongoDataStore {
   async findUserByEmail(email) {
     const normalized = String(email || '').trim().toLowerCase();
     if (!normalized) return null;
+    if (cache.snapshot?.users) {
+      return cache.snapshot.users.find((u) => u.email.toLowerCase() === normalized) || null;
+    }
+    const dashboardDb = await db.getDb('dashboard');
+    if (dashboardDb) {
+      try {
+        const doc = await dashboardDb.collection('users').findOne({ email: normalized });
+        if (doc) {
+          const norm = normalizeUserDoc(doc, getCuratedColleges([]));
+          if (norm) {
+            return applyUserAllowlistRules([norm])[0] || null;
+          }
+        }
+      } catch (_err) {
+        // Fallback to full snapshot load below
+      }
+    }
+    const envMatch = buildEnvConfiguredUsers().find((u) => u.email.toLowerCase() === normalized);
+    if (envMatch) {
+      return applyUserAllowlistRules([envMatch])[0] || null;
+    }
     const users = await this.getUsers();
     return users.find((u) => u.email.toLowerCase() === normalized) || null;
   }
 
   async findUserById(userId) {
+    const cleanId = String(userId || '').trim();
+    if (!cleanId) return null;
+    if (cache.snapshot?.users) {
+      return cache.snapshot.users.find((u) => u.id === cleanId) || null;
+    }
+    const dashboardDb = await db.getDb('dashboard');
+    if (dashboardDb) {
+      try {
+        const doc = await dashboardDb.collection('users').findOne({ id: cleanId });
+        if (doc) {
+          const norm = normalizeUserDoc(doc, getCuratedColleges([]));
+          if (norm) {
+            return applyUserAllowlistRules([norm])[0] || null;
+          }
+        }
+      } catch (_err) {
+        // Fallback to full snapshot load below
+      }
+    }
+    const envMatch = buildEnvConfiguredUsers().find((u) => u.id === cleanId);
+    if (envMatch) {
+      return applyUserAllowlistRules([envMatch])[0] || null;
+    }
     const users = await this.getUsers();
-    return users.find((u) => u.id === userId) || null;
+    return users.find((u) => u.id === cleanId) || null;
   }
 }
 

@@ -238,6 +238,14 @@ async function getRegistrationRecord(email) {
   };
 }
 
+async function refreshUsersCache() {
+  if (typeof dataStore.refreshUsersOnly === 'function') {
+    await dataStore.refreshUsersOnly();
+  } else if (typeof dataStore.refresh === 'function') {
+    await dataStore.refresh();
+  }
+}
+
 async function saveRegistrationRecord(email, record) {
   if (!useMongoAuthStore()) {
     registrationStore.set(email, record);
@@ -726,9 +734,7 @@ async function confirmLogin2fa(rawEmail, rawCode) {
     });
   }
 
-  if (typeof dataStore.refresh === 'function') {
-    await dataStore.refresh();
-  }
+  await refreshUsersCache();
 
   return createUserSession(updatedUser, now);
 }
@@ -960,9 +966,7 @@ async function registerPortalUser({
     { upsert: true }
   );
 
-  if (typeof dataStore.refresh === 'function') {
-    await dataStore.refresh();
-  }
+  await refreshUsersCache();
 
   return {
     user: sanitizeUser(docToSave),
@@ -1052,16 +1056,23 @@ async function logout(signedToken) {
 }
 
 async function getPublicRegistrationColleges() {
-  const colleges = await dataStore.getColleges();
-  return [...colleges]
-    .map((c) => ({
+  const colleges = await getAllLookupCollegesForAuth();
+  const deduped = [];
+  const seenKeys = new Set();
+  for (const c of colleges) {
+    if (!c || !c.id) continue;
+    const key = normalizeCollegeNameKey(c.name) || c.name.toLowerCase();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    deduped.push({
       id: c.id,
-      code: c.code,
+      code: c.code || '',
       name: c.name,
       district: c.district || '',
       state: c.state || ''
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    });
+  }
+  return deduped.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 async function getAllLookupCollegesForAuth() {
@@ -1754,9 +1765,7 @@ async function verifyRegistration2fa({ email: rawEmail, code: rawCode } = {}) {
     });
   }
 
-  if (typeof dataStore.refresh === 'function') {
-    await dataStore.refresh();
-  }
+  await refreshUsersCache();
 
   return createUserSession(userDoc, now);
 }

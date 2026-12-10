@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import Layout from '../components/Layout';
 import PaginationBar from '../components/PaginationBar';
 import SearchInputBox from '../components/SearchInputBox';
+import CollegeSearchSelect from '../components/CollegeSearchSelect';
 import { useSmoothSearch } from '../hooks/useSmoothSearch';
 
 function readFileAsBase64(file) {
@@ -58,6 +59,7 @@ export default function AdminMailsPage() {
   const [singlePhone, setSinglePhone] = useState('');
   const [singleRole, setSingleRole] = useState('TPO');
   const [singleCollegeId, setSingleCollegeId] = useState('');
+  const [singleCustomCollegeName, setSingleCustomCollegeName] = useState('');
   const [addingSingle, setAddingSingle] = useState(false);
 
   // Add Bulk Mail modal
@@ -72,29 +74,23 @@ export default function AdminMailsPage() {
   const [togglingEmail, setTogglingEmail] = useState('');
 
   useEffect(() => {
-    if (user?.role === 'Super Admin') {
-      api
-        .getColleges({ limit: 500, sortBy: 'collegeName', sortOrder: 'asc' })
-        .then((res) => {
-          const mapped = (res?.items || []).map((c) => ({
-            id: c.collegeId || c.id,
-            name: c.collegeName || c.name,
-            code: c.code || ''
-          }));
-          setColleges(mapped);
-        })
-        .catch(() => {
-          api
-            .getRegistrationColleges()
-            .then((res) => setColleges(res?.items || []))
-            .catch(() => {});
-        });
-      return;
-    }
     api
-      .getRegistrationColleges()
-      .then((res) => setColleges(res?.items || []))
-      .catch(() => {});
+      .getColleges({ limit: 500, sortBy: 'collegeName', sortOrder: 'asc' })
+      .then((res) => {
+        const mapped = (res?.items || []).map((c) => ({
+          id: c.collegeId || c.id,
+          name: c.collegeName || c.name,
+          code: c.code || '',
+          district: c.district || ''
+        }));
+        setColleges(mapped);
+      })
+      .catch(() => {
+        api
+          .getRegistrationColleges()
+          .then((res) => setColleges(res?.items || []))
+          .catch(() => {});
+      });
   }, [user?.role]);
 
   const fetchMails = useCallback(
@@ -174,6 +170,10 @@ export default function AdminMailsPage() {
       showToast(`Please select an institution for the ${singleRole} role.`, 'error');
       return;
     }
+    if (!isSingleAdminRole && singleCollegeId === '__OTHER__' && singleCustomCollegeName.trim().length < 3) {
+      showToast('Please enter the full college / institution name (at least 3 characters).', 'error');
+      return;
+    }
     setAddingSingle(true);
     try {
       await api.addSingleMail({
@@ -181,7 +181,11 @@ export default function AdminMailsPage() {
         fullName: singleName.trim(),
         phone: singlePhone.trim(),
         role: singleRole,
-        collegeId: isSingleAdminRole ? '' : singleCollegeId
+        collegeId: isSingleAdminRole ? '' : singleCollegeId,
+        customCollegeName:
+          !isSingleAdminRole && singleCollegeId === '__OTHER__'
+            ? singleCustomCollegeName.trim()
+            : ''
       });
       showToast(`Added ${trimmed} (${singleRole}) to database.`);
       setSingleEmail('');
@@ -189,6 +193,7 @@ export default function AdminMailsPage() {
       setSinglePhone('');
       setSingleRole('TPO');
       setSingleCollegeId('');
+      setSingleCustomCollegeName('');
       setSingleModalOpen(false);
       await fetchMails({ silent: true });
     } catch (err) {
@@ -656,6 +661,7 @@ export default function AdminMailsPage() {
                     setSingleRole(nextRole);
                     if (nextRole === 'Admin' || nextRole === 'Super Admin') {
                       setSingleCollegeId('');
+                      setSingleCustomCollegeName('');
                     }
                   }}
                 >
@@ -674,21 +680,26 @@ export default function AdminMailsPage() {
                   binding, and must be listed in <code>backend/.env</code> to sign in.
                 </div>
               ) : (
-                <label className="mgmt-field-label">
+                <label className="mgmt-field-label" htmlFor="singleCollegeSearchInput">
                   Institution *
-                  <select
-                    className="mgmt-input"
+                  <CollegeSearchSelect
+                    id="singleCollegeSearchInput"
+                    colleges={colleges}
                     value={singleCollegeId}
-                    onChange={(e) => setSingleCollegeId(e.target.value)}
+                    onChange={(val) => {
+                      setSingleCollegeId(val);
+                      if (val !== '__OTHER__') {
+                        setSingleCustomCollegeName('');
+                      }
+                    }}
+                    customValue={singleCustomCollegeName}
+                    onCustomChange={setSingleCustomCollegeName}
+                    customPlaceholder="Type full college / institution name to add"
+                    allowOther
+                    otherLabel="Others (Not listed — enter college name)"
+                    placeholder="Search college letter by letter..."
                     required
-                  >
-                    <option value="">Select assigned college / institution...</option>
-                    {colleges.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.code} · {c.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </label>
               )}
               <div className="confirm-modal-actions">
@@ -754,20 +765,18 @@ export default function AdminMailsPage() {
                   <option value="Admin">Admin (.env allowlist required)</option>
                 </select>
               </label>
-              <label className="mgmt-field-label">
+              <label className="mgmt-field-label" htmlFor="bulkCollegeSearchInput">
                 Default Institution (fallback if sheet has no college column)
-                <select
-                  className="mgmt-input"
+                <CollegeSearchSelect
+                  id="bulkCollegeSearchInput"
+                  colleges={colleges}
                   value={bulkCollegeId}
-                  onChange={(e) => setBulkCollegeId(e.target.value)}
-                >
-                  <option value="">None (use college column from sheet)</option>
-                  {colleges.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} · {c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setBulkCollegeId}
+                  allowOther={false}
+                  allowClear
+                  clearLabel="None (use college column from sheet)"
+                  placeholder="Search fallback college (optional)..."
+                />
               </label>
 
               {bulkSummary && (

@@ -5,6 +5,7 @@ import { getHomePathForRole, useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import BrandLogo from '../components/BrandLogo';
 import ChristmasBackdrop from '../components/ChristmasBackdrop';
+import CollegeSearchSelect from '../components/CollegeSearchSelect';
 import { useChristmasTheme } from '../hooks/useChristmasTheme';
 
 const STEPS = [
@@ -549,33 +550,27 @@ export default function RegisterPage() {
                       <label htmlFor="regCollegeSelect" className="auth-line-label">
                         Institution <span className="auth-required-mark" aria-hidden="true">*</span>
                       </label>
-                      <select
+                      <CollegeSearchSelect
                         id="regCollegeSelect"
-                        className="auth-line-select"
+                        colleges={colleges}
                         value={collegeId}
-                        onChange={(e) => {
-                          const val = e.target.value;
+                        onChange={(val) => {
                           setCollegeId(val);
                           if (val !== '__OTHER__') {
                             setCustomCollegeName('');
                           }
                         }}
-                        disabled={collegesLoading}
+                        customValue={customCollegeName}
+                        onCustomChange={setCustomCollegeName}
+                        customInputId="regCustomCollegeInput"
+                        customPlaceholder="Enter your full college / institution name"
+                        allowOther
+                        otherLabel="Others (Enter Your College Name)"
+                        placeholder="Search college name or code letter by letter..."
+                        loading={collegesLoading}
                         required
-                      >
-                        <option value="">
-                          {collegesLoading
-                            ? 'Loading participating institutions...'
-                            : 'Select your college / institution...'}
-                        </option>
-                        {colleges.map((col) => (
-                          <option key={col.id} value={col.id}>
-                            {col.code} · {col.name}
-                            {col.district ? ` (${col.district})` : ''}
-                          </option>
-                        ))}
-                        <option value="__OTHER__">Others (Enter Your College Name)</option>
-                      </select>
+                        variant="auth"
+                      />
                       {collegesError && (
                         <div className="auth-field-retry-row">
                           <span className="auth-field-error-text">{collegesError}</span>
@@ -590,23 +585,6 @@ export default function RegisterPage() {
                         </div>
                       )}
                     </div>
-
-                    {collegeId === '__OTHER__' && (
-                      <div className="auth-line-field">
-                        <label htmlFor="regCustomCollegeInput" className="auth-line-label">
-                          Write Your College Name
-                        </label>
-                        <textarea
-                          id="regCustomCollegeInput"
-                          className="auth-line-textarea"
-                          rows={2}
-                          placeholder="Enter your full college or institution name"
-                          value={customCollegeName}
-                          onChange={(e) => setCustomCollegeName(e.target.value)}
-                          required
-                        />
-                      </div>
-                    )}
                   </>
                 )}
 

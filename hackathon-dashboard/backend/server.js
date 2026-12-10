@@ -72,6 +72,12 @@ const app = createApp();
 async function startServer(port = config.port) {
   if (config.dataSource === 'mongodb') {
     await db.connectAllClusters();
+    const dataStore = require('./services/dataStore');
+    if (typeof dataStore.warmUp === 'function') {
+      dataStore.warmUp().catch((err) => {
+        console.warn('[Startup Warmup] Snapshot warm-up deferred:', err?.message || err);
+      });
+    }
   }
   return new Promise((resolve, reject) => {
     const server = app.listen(port, () => {

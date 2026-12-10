@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import Layout from '../components/Layout';
 import PaginationBar from '../components/PaginationBar';
 import SearchInputBox from '../components/SearchInputBox';
+import CollegeSearchSelect from '../components/CollegeSearchSelect';
 import { useSmoothSearch } from '../hooks/useSmoothSearch';
 
 const ROLE_OPTIONS = [
@@ -56,7 +57,8 @@ export default function SuperAdminUsersPage() {
         const mapped = (res?.items || []).map((c) => ({
           id: c.collegeId || c.id,
           name: c.collegeName || c.name,
-          code: c.code || ''
+          code: c.code || '',
+          district: c.district || ''
         }));
         setColleges(mapped);
       })
@@ -119,6 +121,7 @@ export default function SuperAdminUsersPage() {
       phone: item.phone || '',
       role: item.role || 'TPO',
       collegeId: item.collegeId || '',
+      customCollegeName: '',
       isActive: Boolean(item.isActive),
       accountActivated: Boolean(item.accountActivated),
       reset2fa: false
@@ -128,6 +131,15 @@ export default function SuperAdminUsersPage() {
   async function handleSaveUser(e) {
     e.preventDefault();
     if (!inspectUser || !editForm) return;
+    if (
+      editForm.role !== 'Admin' &&
+      editForm.role !== 'Super Admin' &&
+      editForm.collegeId === '__OTHER__' &&
+      (editForm.customCollegeName || '').trim().length < 3
+    ) {
+      showToast('Please enter the full college / institution name (at least 3 characters).', 'error');
+      return;
+    }
     setSaving(true);
     try {
       const res = await api.updateSuperAdminUser(inspectUser.email, editForm);
@@ -538,20 +550,28 @@ export default function SuperAdminUsersPage() {
               </label>
 
               {editForm.role !== 'Admin' && editForm.role !== 'Super Admin' && (
-                <label className="mgmt-field-label">
+                <label className="mgmt-field-label" htmlFor="superEditCollegeSearch">
                   Institution
-                  <select
-                    className="mgmt-input"
+                  <CollegeSearchSelect
+                    id="superEditCollegeSearch"
+                    colleges={colleges}
                     value={editForm.collegeId}
-                    onChange={(e) => setEditForm((p) => ({ ...p, collegeId: e.target.value }))}
-                  >
-                    <option value="">Unassigned</option>
-                    {colleges.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.code} · {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) =>
+                      setEditForm((p) => ({
+                        ...p,
+                        collegeId: val,
+                        customCollegeName: val === '__OTHER__' ? p.customCollegeName : ''
+                      }))
+                    }
+                    customValue={editForm.customCollegeName || ''}
+                    onCustomChange={(val) =>
+                      setEditForm((p) => ({ ...p, customCollegeName: val }))
+                    }
+                    customPlaceholder="Type full college / institution name to assign"
+                    allowOther
+                    otherLabel="Others (Not listed — enter college name)"
+                    placeholder="Search college letter by letter..."
+                  />
                 </label>
               )}
 

@@ -1,50 +1,44 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 const AUTH_TOKEN_KEY = 'hd_auth_token';
-const COLLEGE_PROFILE_CACHE_TTL_MS = 15000;
-const collegeProfileCache = new Map();
-const collegeProfileRequests = new Map();
+const DEFAULT_CACHE_TTL_MS = 30000;
+const responseCache = new Map();
+const inFlightRequests = new Map();
 
-function clearCollegeProfileCache() {
-  collegeProfileCache.clear();
-  collegeProfileRequests.clear();
+function clearResponseCache() {
+  responseCache.clear();
+  inFlightRequests.clear();
 }
 
-function getCollegeProfile(id, refresh) {
-  const cleanId = String(id || '').trim();
-  const authToken = getStoredAuthToken();
-  const endpoint = `/colleges/${encodeURIComponent(cleanId)}${buildQueryString({
-    refresh: refresh ? '1' : ''
-  })}`;
-  if (!authToken) return apiRequest(endpoint);
+function cachedGet(key, endpoint, { refresh = false, ttlMs = DEFAULT_CACHE_TTL_MS, scoped = true } = {}) {
+  const authToken = scoped ? getStoredAuthToken() || 'cookie-session' : 'public';
+  const cacheKey = `${authToken}:${key}`;
+  const cached = responseCache.get(cacheKey);
 
-  const cacheKey = `${authToken}:${cleanId}`;
-  const cached = collegeProfileCache.get(cacheKey);
-
-  if (!refresh && cached && Date.now() - cached.cachedAt < COLLEGE_PROFILE_CACHE_TTL_MS) {
+  if (!refresh && cached && Date.now() - cached.cachedAt < ttlMs) {
     return Promise.resolve(cached.data);
   }
-  if (!refresh && collegeProfileRequests.has(cacheKey)) {
-    return collegeProfileRequests.get(cacheKey);
+  if (!refresh && inFlightRequests.has(cacheKey)) {
+    return inFlightRequests.get(cacheKey);
   }
 
   const request = apiRequest(endpoint)
     .then((data) => {
-      if (getStoredAuthToken() === authToken) {
-        collegeProfileCache.set(cacheKey, { data, cachedAt: Date.now() });
-        if (collegeProfileCache.size > 8) {
-          const oldestKey = collegeProfileCache.keys().next().value;
-          if (oldestKey !== cacheKey) collegeProfileCache.delete(oldestKey);
+      if (!scoped || (getStoredAuthToken() || 'cookie-session') === authToken) {
+        responseCache.set(cacheKey, { data, cachedAt: Date.now() });
+        if (responseCache.size > 32) {
+          const oldestKey = responseCache.keys().next().value;
+          if (oldestKey !== cacheKey) responseCache.delete(oldestKey);
         }
       }
       return data;
     })
     .finally(() => {
-      if (collegeProfileRequests.get(cacheKey) === request) {
-        collegeProfileRequests.delete(cacheKey);
+      if (inFlightRequests.get(cacheKey) === request) {
+        inFlightRequests.delete(cacheKey);
       }
     });
 
-  collegeProfileRequests.set(cacheKey, request);
+  inFlightRequests.set(cacheKey, request);
   return request;
 }
 
@@ -58,7 +52,7 @@ export function getStoredAuthToken() {
 
 export function setStoredAuthToken(token) {
   const clean = String(token || '').trim();
-  clearCollegeProfileCache();
+  clearResponseCache();
   try {
     if (clean) {
       localStorage.setItem(AUTH_TOKEN_KEY, clean);
@@ -156,7 +150,11 @@ async function apiRequest(endpoint, options = {}) {
 
 export const api = {
   getRegistrationColleges: ({ refresh = false } = {}) =>
-    apiRequest(`/auth/colleges${buildQueryString({ refresh: refresh ? '1' : '' })}`),
+    cachedGet(
+      'auth:colleges',
+      `/auth/colleges${buildQueryString({ refresh: refresh ? '1' : '' })}`,
+      { refresh, ttlMs: 120000, scoped: false }
+    ),
   getInviteDetails: (token) =>
     apiRequest(`/auth/invite${buildQueryString({ token })}`),
   registerSendOtp: (payload) =>
@@ -200,8 +198,14 @@ export const api = {
     }),
   getSession: () => apiRequest('/auth/session'),
   getMe: () => apiRequest('/auth/me'),
-  getDashboardSummary: (collegeId = '', { refresh = false } = {}) =>
-    apiRequest(`/dashboard/summary${buildQueryString({ collegeId, refresh: refresh ? '1' : '' })}`),
+  getDashboardSummary: (collegeId = '', { refresh = false } = {}) => {
+    if (refresh) clearResponseCache();
+    return cachedGet(
+      `dashboard:summary:${collegeId || 'self'}`,
+      `/dashboard/summary${buildQueryString({ collegeId, refresh: refresh ? '1' : '' })}`,
+      { refresh, ttlMs: 30000 }
+    );
+  },
   getLeaderboard: (params = {}, requestOptions = {}) =>
     apiRequest(`/leaderboard${buildQueryString(params)}`, requestOptions),
   exportLeaderboard: async (params = {}) => {
@@ -252,15 +256,39 @@ export const api = {
     apiRequest(`/students${buildQueryString(params)}`, requestOptions),
   getStudentById: (id) =>
     apiRequest(`/students/${encodeURIComponent(id)}`),
-  getColleges: (params = {}, requestOptions = {}) =>
-    apiRequest(`/colleges${buildQueryString(params)}`, requestOptions),
-  getCollegeById: (id, { refresh = false } = {}) => getCollegeProfile(id, refresh),
-  getAdminSummary: ({ refresh = false } = {}) =>
-    apiRequest(`/admin/summary${buildQueryString({ refresh: refresh ? '1' : '' })}`),
-  deleteAdminCollege: (id) =>
-    apiRequest(`/admin/colleges/${encodeURIComponent(id)}`, {
+  getColleges: (params = {}, requestOptions = {}) => {
+    const qs = buildQueryString(params);
+    if (requestOptions?.signal) {
+      return apiRequest(`/colleges${qs}`, requestOptions);
+    }
+    return cachedGet(`colleges:${qs}`, `/colleges${qs}`, {
+      refresh: params?.refresh === '1',
+      ttlMs: 60000
+    });
+  },
+  getCollegeById: (id, { refresh = false } = {}) => {
+    const cleanId = String(id || '').trim();
+    return cachedGet(
+      `college:${cleanId}`,
+      `/colleges/${encodeURIComponent(cleanId)}${buildQueryString({ refresh: refresh ? '1' : '' })}`,
+      { refresh, ttlMs: 30000 }
+    );
+  },
+  getAdminSummary: ({ refresh = false } = {}) => {
+    if (refresh) clearResponseCache();
+    return cachedGet(
+      'admin:summary',
+      `/admin/summary${buildQueryString({ refresh: refresh ? '1' : '' })}`,
+      { refresh, ttlMs: 30000 }
+    );
+  },
+  deleteAdminCollege: async (id) => {
+    const res = await apiRequest(`/admin/colleges/${encodeURIComponent(id)}`, {
       method: 'DELETE'
-    }),
+    });
+    clearResponseCache();
+    return res;
+  },
   getAdminMails: (params = {}, requestOptions = {}) =>
     apiRequest(`/admin/mails${buildQueryString(params)}`, requestOptions),
   addSingleMail: (payload) =>

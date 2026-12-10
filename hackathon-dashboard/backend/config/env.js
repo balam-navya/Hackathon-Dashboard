@@ -18,9 +18,9 @@ const config = {
     from: process.env.RESEND_FROM || ''
   },
   trafficGuard: {
-    maxConcurrentRequests: Number(process.env.MAX_CONCURRENT_REQUESTS) || 4,
+    maxConcurrentRequests: Number(process.env.MAX_CONCURRENT_REQUESTS) || 12,
     queueDelayMs:
-      process.env.QUEUE_DELAY_MS !== undefined ? Number(process.env.QUEUE_DELAY_MS) : 250,
+      process.env.QUEUE_DELAY_MS !== undefined ? Number(process.env.QUEUE_DELAY_MS) : 40,
     maxQueueLength: Number(process.env.MAX_QUEUE_LENGTH) || 60,
     refreshCooldownMs:
       process.env.REFRESH_COOLDOWN_MS !== undefined
