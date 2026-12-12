@@ -143,7 +143,7 @@ export default function CollegeProfilePage() {
   const visibleItems = activeListTab === 'events' ? events : departments;
   const studentDetailsPath = isAdminRole
     ? `/colleges/${encodeURIComponent(targetCollegeId)}/students`
-    : '/college-profile/students';
+    : '';
 
   return (
     <Layout
@@ -174,16 +174,23 @@ export default function CollegeProfilePage() {
                 {rankInfo.rank} of {rankInfo.totalParticipatingColleges}
               </div>
             </div>
-            <Link
-              className="kpi-card kpi-clickable"
-              to={studentDetailsPath}
-              aria-label={`Show student details for ${tally.totalStudents} students`}
-              style={{ color: 'inherit', textDecoration: 'none' }}
-            >
-              <div className="kpi-label">Total Students</div>
-              <div className="kpi-value">{tally.totalStudents}</div>
-              <div className="kpi-meta">Click to view student details</div>
-            </Link>
+            {isAdminRole ? (
+              <Link
+                className="kpi-card kpi-clickable"
+                to={studentDetailsPath}
+                aria-label={`Show student details for ${tally.totalStudents} students`}
+                style={{ color: 'inherit', textDecoration: 'none' }}
+              >
+                <div className="kpi-label">Total Students</div>
+                <div className="kpi-value">{tally.totalStudents}</div>
+                <div className="kpi-meta">Click to view student details</div>
+              </Link>
+            ) : (
+              <div className="kpi-card" style={{ cursor: 'default' }}>
+                <div className="kpi-label">Total Students</div>
+                <div className="kpi-value">{tally.totalStudents}</div>
+              </div>
+            )}
             <div className="kpi-card" style={{ cursor: 'default' }}>
               <div className="kpi-label">Completed Registrations</div>
               <div className="kpi-value">{tally.completedRegistrations}</div>

@@ -430,7 +430,13 @@ test('College Representative Dashboard, Sequential Ranking & Strict College Isol
   assert.equal(ownProfileRes.data.data.rankInfo.individualCount, 2);
   assert.equal(ownProfileRes.data.data.rankInfo.registrationRate, 80);
   assert.equal(ownProfileRes.data.data.statusSummary.overall, 8);
+  assert.deepEqual(ownProfileRes.data.data.teams, []);
+  assert.deepEqual(ownProfileRes.data.data.individuals, []);
+  assert.deepEqual(ownProfileRes.data.data.recentRegistrations, []);
+  assert.deepEqual(summary.recentRegistrations, []);
 
+  const ownStudents = await apiFetch('/api/students', { cookie });
+  assert.equal(ownStudents.status, 403);
   const crossStudents = await apiFetch('/api/students?collegeId=COL-001', { cookie });
   assert.equal(crossStudents.status, 403);
   const crossCollegeProfile = await apiFetch('/api/colleges/COL-001', { cookie });
@@ -455,6 +461,10 @@ test('Admin Portal: full cross-college visibility, search, filters, and college 
   assert.equal(colDetail.data.data.rankInfo.totalRegistrations, 15);
   assert.equal(colDetail.data.data.rankInfo.totalStudents, 20);
   assert.equal(colDetail.data.data.rankInfo.registrationRate, 75);
+  assert.ok(Array.isArray(colDetail.data.data.teams) && colDetail.data.data.teams.length > 0);
+  assert.ok(Array.isArray(colDetail.data.data.individuals) && colDetail.data.data.individuals.length > 0);
+  const adminStudents = await apiFetch('/api/students?collegeId=COL-001', { cookie });
+  assert.equal(adminStudents.status, 200);
 });
 
 test('mongoSchemaMap normalizes varied Atlas field names and college references', () => {

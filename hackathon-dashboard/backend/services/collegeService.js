@@ -27,7 +27,8 @@ async function listColleges({
 }
 
 async function getCollegeById({ user, collegeId }) {
-  if (!ADMIN_ROLES.includes(user.role) && user.collegeId !== collegeId) {
+  const isAdmin = ADMIN_ROLES.includes(user?.role);
+  if (!isAdmin && user.collegeId !== collegeId) {
     throw new AppError(
       'Access denied. Representatives can only view their own college profile.',
       403,
@@ -93,77 +94,81 @@ async function getCollegeById({ user, collegeId }) {
         pendingTeamCount += 1;
         pendingTeamStudents += studentCount;
       }
-      const leaderInfo = {
-        name: reg.leader?.name || (student ? student.fullName : '') || reg.teamName || 'Team Leader',
-        email: reg.leader?.email || (student ? student.email : '') || '',
-        phone: reg.leader?.phone || (student ? student.phone : '') || '',
-        rollNumber: reg.leader?.rollNumber || '',
-        branch: reg.leader?.branch || reg.department || '',
-        currentYear: reg.leader?.currentYear || (student ? student.yearOfStudy : '') || '',
-        college: reg.leader?.college || reg.rawCollegeName || college.name,
-        participantId: reg.leader?.participantId || reg.participantId || ''
-      };
-      const rawMembers = Array.isArray(reg.teamMembers) ? reg.teamMembers : [];
-      const teamMembers = rawMembers.map((m) => ({
-        name: m.name || 'Team Member',
-        email: m.email || '',
-        phone: m.phone || '',
-        rollNumber: m.rollNumber || '',
-        branch: m.branch || reg.department || '',
-        currentYear: m.currentYear || '',
-        college: m.college || leaderInfo.college || college.name,
-        participantId: m.participantId || ''
-      }));
-      teams.push({
-        registrationId: reg.registrationId,
-        teamId: reg.teamId || reg.registrationId,
-        teamName: reg.teamName || 'Team',
-        status: statusLabel,
-        rawStatus: reg.status,
-        paymentStatus: reg.paymentStatus || '',
-        isCompleted,
-        studentCount,
-        department: reg.department,
-        event: reg.event,
-        projectSelected: reg.projectSelected || reg.event || '',
-        taskSelected: reg.taskSelected || '',
-        registeredAt: reg.registeredAt,
-        leader: leaderInfo,
-        teamMembers
-      });
+      if (isAdmin) {
+        const leaderInfo = {
+          name: reg.leader?.name || (student ? student.fullName : '') || reg.teamName || 'Team Leader',
+          email: reg.leader?.email || (student ? student.email : '') || '',
+          phone: reg.leader?.phone || (student ? student.phone : '') || '',
+          rollNumber: reg.leader?.rollNumber || '',
+          branch: reg.leader?.branch || reg.department || '',
+          currentYear: reg.leader?.currentYear || (student ? student.yearOfStudy : '') || '',
+          college: reg.leader?.college || reg.rawCollegeName || college.name,
+          participantId: reg.leader?.participantId || reg.participantId || ''
+        };
+        const rawMembers = Array.isArray(reg.teamMembers) ? reg.teamMembers : [];
+        const teamMembers = rawMembers.map((m) => ({
+          name: m.name || 'Team Member',
+          email: m.email || '',
+          phone: m.phone || '',
+          rollNumber: m.rollNumber || '',
+          branch: m.branch || reg.department || '',
+          currentYear: m.currentYear || '',
+          college: m.college || leaderInfo.college || college.name,
+          participantId: m.participantId || ''
+        }));
+        teams.push({
+          registrationId: reg.registrationId,
+          teamId: reg.teamId || reg.registrationId,
+          teamName: reg.teamName || 'Team',
+          status: statusLabel,
+          rawStatus: reg.status,
+          paymentStatus: reg.paymentStatus || '',
+          isCompleted,
+          studentCount,
+          department: reg.department,
+          event: reg.event,
+          projectSelected: reg.projectSelected || reg.event || '',
+          taskSelected: reg.taskSelected || '',
+          registeredAt: reg.registeredAt,
+          leader: leaderInfo,
+          teamMembers
+        });
+      }
     } else {
       if (isCompleted) {
         completedIndividualCount += 1;
       } else {
         pendingIndividualCount += 1;
       }
-      individuals.push({
-        registrationId: reg.registrationId,
-        studentId: reg.studentId,
-        participantId: reg.participantId || reg.leader?.participantId || '',
-        fullName: reg.leader?.name || (student ? student.fullName : 'Student'),
-        email: reg.leader?.email || (student ? student.email : '') || '',
-        phone: reg.leader?.phone || (student ? student.phone : '') || '',
-        rollNumber: reg.leader?.rollNumber || '',
-        branch: reg.leader?.branch || reg.department || '',
-        currentYear: reg.leader?.currentYear || (student ? student.yearOfStudy : '') || '',
-        college: reg.leader?.college || reg.rawCollegeName || college.name,
-        department: reg.department,
-        event: reg.event,
-        projectSelected: reg.projectSelected || reg.event || '',
-        taskSelected: reg.taskSelected || '',
-        status: statusLabel,
-        rawStatus: reg.status,
-        paymentStatus: reg.paymentStatus || '',
-        isCompleted,
-        registeredAt: reg.registeredAt
-      });
+      if (isAdmin) {
+        individuals.push({
+          registrationId: reg.registrationId,
+          studentId: reg.studentId,
+          participantId: reg.participantId || reg.leader?.participantId || '',
+          fullName: reg.leader?.name || (student ? student.fullName : 'Student'),
+          email: reg.leader?.email || (student ? student.email : '') || '',
+          phone: reg.leader?.phone || (student ? student.phone : '') || '',
+          rollNumber: reg.leader?.rollNumber || '',
+          branch: reg.leader?.branch || reg.department || '',
+          currentYear: reg.leader?.currentYear || (student ? student.yearOfStudy : '') || '',
+          college: reg.leader?.college || reg.rawCollegeName || college.name,
+          department: reg.department,
+          event: reg.event,
+          projectSelected: reg.projectSelected || reg.event || '',
+          taskSelected: reg.taskSelected || '',
+          status: statusLabel,
+          rawStatus: reg.status,
+          paymentStatus: reg.paymentStatus || '',
+          isCompleted,
+          registeredAt: reg.registeredAt
+        });
+      }
     }
   }
 
-  const totalTeams = teams.length;
+  const totalTeams = completedTeamCount + pendingTeamCount;
   const totalTeamStudents = completedTeamStudents + pendingTeamStudents;
-  const totalIndividuals = individuals.length;
+  const totalIndividuals = completedIndividualCount + pendingIndividualCount;
   const completedRegistrations = completedTeamStudents + completedIndividualCount;
   const pendingRegistrations = pendingTeamStudents + pendingIndividualCount;
   const totalRegistrations = completedRegistrations + pendingRegistrations;
@@ -184,23 +189,25 @@ async function getCollegeById({ user, collegeId }) {
     totalStudents: totalTeamStudents + totalIndividuals
   };
 
-  const recentRegistrations = [...collegeRegs]
-    .sort((a, b) => new Date(b.registeredAt) - new Date(a.registeredAt))
-    .slice(0, 10)
-    .map((reg) => {
-      const student = studentMap.get(reg.studentId);
-      return {
-        studentId: reg.studentId,
-        registrationId: reg.registrationId,
-        fullName: reg.leader?.name || (student ? student.fullName : 'Unknown'),
-        email: reg.leader?.email || (student ? student.email : ''),
-        department: reg.department,
-        event: reg.event,
-        teamName: reg.teamName,
-        status: reg.status,
-        registeredAt: reg.registeredAt
-      };
-    });
+  const recentRegistrations = isAdmin
+    ? [...collegeRegs]
+        .sort((a, b) => new Date(b.registeredAt) - new Date(a.registeredAt))
+        .slice(0, 10)
+        .map((reg) => {
+          const student = studentMap.get(reg.studentId);
+          return {
+            studentId: reg.studentId,
+            registrationId: reg.registrationId,
+            fullName: reg.leader?.name || (student ? student.fullName : 'Unknown'),
+            email: reg.leader?.email || (student ? student.email : ''),
+            department: reg.department,
+            event: reg.event,
+            teamName: reg.teamName,
+            status: reg.status,
+            registeredAt: reg.registeredAt
+          };
+        })
+    : [];
 
   return {
     college,

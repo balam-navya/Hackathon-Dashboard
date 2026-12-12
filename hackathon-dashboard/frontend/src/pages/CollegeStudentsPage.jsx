@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import Layout from '../components/Layout';
@@ -10,10 +10,8 @@ export default function CollegeStudentsPage() {
   const { id } = useParams();
   const { user } = useAuth();
   const isAdminRole = user?.role === 'Admin' || user?.role === 'Super Admin';
-  const targetCollegeId = isAdminRole ? id || '' : user?.collegeId || '';
-  const profilePath = isAdminRole
-    ? `/colleges/${encodeURIComponent(targetCollegeId)}`
-    : '/college-profile';
+  const targetCollegeId = isAdminRole ? id || '' : '';
+  const profilePath = `/colleges/${encodeURIComponent(targetCollegeId)}`;
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -25,6 +23,10 @@ export default function CollegeStudentsPage() {
 
   const fetchProfile = useCallback(
     async ({ silent = false, force = false } = {}) => {
+      if (!isAdminRole) {
+        setLoading(false);
+        return;
+      }
       if (!targetCollegeId) {
         setError('No institution selected. Please return to the college profile.');
         setLoading(false);
@@ -49,17 +51,18 @@ export default function CollegeStudentsPage() {
         }
       }
     },
-    [targetCollegeId]
+    [isAdminRole, targetCollegeId]
   );
 
   useEffect(() => {
+    if (!isAdminRole) return;
     hasDataRef.current = false;
     setData(null);
     setLoading(true);
     fetchProfile();
-  }, [fetchProfile]);
+  }, [fetchProfile, isAdminRole]);
 
-  useAutoRefresh(fetchProfile, Boolean(targetCollegeId));
+  useAutoRefresh(fetchProfile, isAdminRole && Boolean(targetCollegeId));
 
   const college = data?.college;
   const rankInfo = data?.rankInfo;
@@ -201,6 +204,10 @@ export default function CollegeStudentsPage() {
       </table>
     </div>
   );
+
+  if (!isAdminRole) {
+    return <Navigate to="/college-profile" replace />;
+  }
 
   return (
     <Layout

@@ -41,7 +41,7 @@ export default function App() {
         path="/college-profile/students"
         element={
           <ProtectedRoute>
-            <CollegeStudentsPage />
+            <Navigate to="/college-profile" replace />
           </ProtectedRoute>
         }
       />

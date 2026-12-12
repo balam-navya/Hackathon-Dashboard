@@ -5,6 +5,15 @@ const { paginateArray } = require('../utils/validationUtils');
 const { scoreSearchMatch } = require('../utils/searchUtils');
 
 async function listStudents({ user, query = {} }) {
+  const isAdmin = ADMIN_ROLES.includes(user?.role);
+  if (!isAdmin) {
+    throw new AppError(
+      'Access denied. Only Admin and Super Admin can view student details.',
+      403,
+      'FORBIDDEN'
+    );
+  }
+
   const [students, colleges, registrations] = await Promise.all([
     dataStore.getStudents(user),
     dataStore.getColleges(user),
@@ -13,8 +22,6 @@ async function listStudents({ user, query = {} }) {
 
   const collegeMap = new Map(colleges.map((c) => [c.id, c]));
   const regMap = new Map(registrations.map((r) => [r.studentId, r]));
-
-  const isAdmin = ADMIN_ROLES.includes(user.role);
 
   // Enforce strict college-level isolation for representatives
   if (!isAdmin && query.collegeId && query.collegeId !== user.collegeId) {
@@ -143,6 +150,14 @@ async function listStudents({ user, query = {} }) {
 }
 
 async function getStudentById({ user, studentId }) {
+  if (!ADMIN_ROLES.includes(user?.role)) {
+    throw new AppError(
+      'Access denied. Only Admin and Super Admin can view student details.',
+      403,
+      'FORBIDDEN'
+    );
+  }
+
   const [student, colleges, registrations, allStudents] = await Promise.all([
     dataStore.getStudentById(studentId, user),
     dataStore.getColleges(user),

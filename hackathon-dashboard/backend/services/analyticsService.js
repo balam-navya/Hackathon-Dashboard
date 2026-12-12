@@ -1,3 +1,4 @@
+const { ADMIN_ROLES } = require('../config/constants');
 const dataStore = require('./dataStore');
 const rankingService = require('./rankingService');
 const { AppError } = require('../utils/responseUtils');
@@ -117,23 +118,26 @@ async function getCollegeDashboardSummary(collegeId, scopeOrUser = null) {
   }
   const exactStudentsCount = teamStudentsCount + individualDocsCount;
 
-  const recentRegistrations = [...collegeRegs]
-    .sort((a, b) => new Date(b.registeredAt) - new Date(a.registeredAt))
-    .slice(0, 6)
-    .map((reg) => {
-      const student = studentMap.get(reg.studentId);
-      return {
-        studentId: reg.studentId,
-        registrationId: reg.registrationId,
-        fullName: student ? student.fullName : 'Unknown Student',
-        email: student ? student.email : '',
-        department: reg.department,
-        event: reg.event,
-        teamName: reg.teamName,
-        status: reg.status,
-        registeredAt: reg.registeredAt
-      };
-    });
+  const isAdmin = Boolean(scopeOrUser && ADMIN_ROLES.includes(scopeOrUser.role));
+  const recentRegistrations = isAdmin
+    ? [...collegeRegs]
+        .sort((a, b) => new Date(b.registeredAt) - new Date(a.registeredAt))
+        .slice(0, 6)
+        .map((reg) => {
+          const student = studentMap.get(reg.studentId);
+          return {
+            studentId: reg.studentId,
+            registrationId: reg.registrationId,
+            fullName: student ? student.fullName : 'Unknown Student',
+            email: student ? student.email : '',
+            department: reg.department,
+            event: reg.event,
+            teamName: reg.teamName,
+            status: reg.status,
+            registeredAt: reg.registeredAt
+          };
+        })
+    : [];
 
   const statusSummary = buildStatusSummary(collegeRegs);
   const totalStudentRegistrations = statusSummary.completed + statusSummary.pending;
